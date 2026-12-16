@@ -29,6 +29,7 @@ import {
 } from "firebase/firestore";
 import {
   Advertisement,
+  DesktopSession,
   NotificationItem,
   ReferralRecord,
   Submission,
@@ -249,6 +250,26 @@ export async function fetchAllUsersFromFirestore(): Promise<UserProfile[]> {
       list.push(docSnap.data() as UserProfile);
     });
     return list;
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Fetch all desktop app session records from Firestore `desktop_sessions`
+ */
+export async function fetchAllDesktopSessionsFromFirestore(): Promise<
+  DesktopSession[]
+> {
+  try {
+    const snap = await getDocs(collection(db, "desktop_sessions"));
+    const list: DesktopSession[] = [];
+    snap.forEach((docSnap) => {
+      list.push({ id: docSnap.id, ...(docSnap.data() as Omit<DesktopSession, "id">) });
+    });
+    return list.sort((a, b) =>
+      String(b.endedAt || "").localeCompare(String(a.endedAt || ""))
+    );
   } catch {
     return [];
   }

@@ -20,6 +20,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MonitorSmartphone,
   MoreVertical,
   PlusCircle,
   Power,
@@ -59,6 +60,7 @@ type AdminSection =
   | "submissions"
   | "users"
   | "create_user"
+  | "desktop_sessions"
   | "referrals"
   | "withdrawals"
   | "transactions"
@@ -77,6 +79,7 @@ const ADMIN_NAV: {
   { id: "submissions", label: "Task Submissions", icon: ClipboardCheck },
   { id: "users", label: "Manage Users", icon: Users },
   { id: "create_user", label: "Create Admin User", icon: UserPlus },
+  { id: "desktop_sessions", label: "Desktop Sessions", icon: MonitorSmartphone },
   { id: "referrals", label: "Referral Management", icon: UserCheck },
   { id: "withdrawals", label: "Withdrawal Requests", icon: CreditCard },
   { id: "transactions", label: "Transactions", icon: History },
@@ -98,6 +101,7 @@ export default function AdminDashboardPage() {
     transactions,
     referrals,
     ads,
+    desktopSessions,
     createAdminAccount,
     createTask,
     updateTask,
@@ -112,6 +116,7 @@ export default function AdminDashboardPage() {
     approveUserAccount,
     updateUserAccountStatus,
     updateUserRole,
+    updateUserDesktopRate,
     grantReferralBonusManual,
   } = useApp();
 
@@ -121,6 +126,9 @@ export default function AdminDashboardPage() {
     null
   );
   const [openUserMenuId, setOpenUserMenuId] = useState<string | null>(null);
+  const [rateTierDraft, setRateTierDraft] = useState("Basic");
+  const [rateDraft, setRateDraft] = useState("0");
+  const [rateSaving, setRateSaving] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
   useEffect(() => {
@@ -1648,6 +1656,7 @@ export default function AdminDashboardPage() {
                         <th className="py-3.5 px-4">M-Pesa Phone</th>
                         <th className="py-3.5 px-4">Available Balance</th>
                         <th className="py-3.5 px-4">Total Earned</th>
+                        <th className="py-3.5 px-4">Session Rate</th>
                         <th className="py-3.5 px-4">Tasks Done</th>
                         <th className="py-3.5 px-4">Status</th>
                         <th className="py-3.5 px-4 text-right">Action</th>
@@ -1732,6 +1741,22 @@ export default function AdminDashboardPage() {
                           <td className="py-3.5 px-4 font-semibold text-slate-800">
                             KSh {u.totalEarnings.toLocaleString()}
                           </td>
+                          <td className="py-3.5 px-4 whitespace-nowrap">
+                            {u.sessionRate ? (
+                              <div>
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-[10px] font-semibold text-violet-800">
+                                  {u.rateTier || "Custom"}
+                                </span>
+                                <p className="text-[11px] text-slate-500 mt-0.5">
+                                  KSh {u.sessionRate}/session
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">
+                                Not set
+                              </span>
+                            )}
+                          </td>
                           <td className="py-3.5 px-4 text-slate-600">
                             {u.completedTasks}
                           </td>
@@ -1762,7 +1787,13 @@ export default function AdminDashboardPage() {
 
                               <button
                                 type="button"
-                                onClick={() => setOpenUserMenuId(u.id)}
+                                onClick={() => {
+                                  setRateTierDraft(u.rateTier || "Basic");
+                                  setRateDraft(
+                                    String(u.sessionRate ?? 0)
+                                  );
+                                  setOpenUserMenuId(u.id);
+                                }}
                                 className="p-1.5 rounded-md border border-slate-200 bg-white hover:bg-slate-50 text-slate-600 cursor-pointer"
                                 aria-label={`More actions for ${u.name}`}
                               >
@@ -1876,6 +1907,70 @@ export default function AdminDashboardPage() {
                             </>
                           ))}
 
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <MonitorSmartphone className="w-3.5 h-3.5 text-slate-500" />
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              Desktop Session Payout
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-2">
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                Rate Tier
+                              </label>
+                              <select
+                                value={rateTierDraft}
+                                onChange={(e) =>
+                                  setRateTierDraft(e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                              >
+                                <option value="Basic">Basic</option>
+                                <option value="Apprentice">Apprentice</option>
+                                <option value="Advance">Advance</option>
+                                <option value="Pro">Pro</option>
+                                <option value="Custom">Custom</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                KSh / session
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={rateDraft}
+                                onChange={(e) => setRateDraft(e.target.value)}
+                                className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                              />
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={rateSaving}
+                            onClick={async () => {
+                              setRateSaving(true);
+                              try {
+                                await updateUserDesktopRate(
+                                  selectedActionUser.id,
+                                  rateTierDraft,
+                                  parseFloat(rateDraft) || 0
+                                );
+                                setUserApprovalToast(
+                                  `Desktop rate for ${selectedActionUser.name} set to ${rateTierDraft} — KSh ${parseFloat(rateDraft) || 0}/session.`
+                                );
+                              } finally {
+                                setRateSaving(false);
+                              }
+                            }}
+                            className="w-full px-3 py-2 text-xs font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-60"
+                          >
+                            {rateSaving ? "Saving..." : "Save Desktop Rate"}
+                          </button>
+                        </div>
+
                         {(selectedActionUser.status === "Pending Approval" ||
                           selectedActionUser.status === "Rejected") && (
                           <button
@@ -1941,6 +2036,142 @@ export default function AdminDashboardPage() {
                   </div>
                 );
               })()}
+            </div>
+          )}
+
+          {/* 5A. DESKTOP SESSIONS */}
+          {activeTab === "desktop_sessions" && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Desktop App Sessions
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Focused-minute sessions completed in the Wingpoll desktop
+                  app, with the per-session payout applied from each
+                  user&apos;s rate tier.
+                </p>
+              </div>
+
+              {(() => {
+                const completed = desktopSessions.filter((s) => s.completed);
+                const totalEarned = desktopSessions.reduce(
+                  (sum, s) => sum + (Number(s.earned) || 0),
+                  0
+                );
+                const earners = new Set(
+                  desktopSessions.map((s) => s.userId).filter(Boolean)
+                ).size;
+                return (
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <StatsCard
+                      title="Total Sessions"
+                      value={String(desktopSessions.length)}
+                      icon={<MonitorSmartphone className="w-5 h-5" />}
+                    />
+                    <StatsCard
+                      title="Completed"
+                      value={String(completed.length)}
+                      icon={<CheckCircle2 className="w-5 h-5" />}
+                    />
+                    <StatsCard
+                      title="Desktop Payouts"
+                      value={`KSh ${totalEarned.toLocaleString()}`}
+                      icon={<Wallet className="w-5 h-5" />}
+                    />
+                    <StatsCard
+                      title="Active Earners"
+                      value={String(earners)}
+                      icon={<Users className="w-5 h-5" />}
+                    />
+                  </div>
+                );
+              })()}
+
+              <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                        <th className="py-3.5 px-4">User</th>
+                        <th className="py-3.5 px-4">Session</th>
+                        <th className="py-3.5 px-4">Ended At</th>
+                        <th className="py-3.5 px-4">Duration</th>
+                        <th className="py-3.5 px-4">Rate</th>
+                        <th className="py-3.5 px-4">Earned</th>
+                        <th className="py-3.5 px-4">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs">
+                      {desktopSessions.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={7}
+                            className="py-10 px-4 text-center text-slate-400"
+                          >
+                            No desktop sessions recorded yet. Sessions appear
+                            here once users complete them in the desktop app.
+                          </td>
+                        </tr>
+                      ) : (
+                        desktopSessions.map((s) => (
+                          <tr key={s.id} className="hover:bg-slate-50/80">
+                            <td className="py-3.5 px-4">
+                              <p className="font-semibold text-slate-900">
+                                {s.userName || "—"}
+                              </p>
+                              <span className="text-[11px] text-slate-400 block">
+                                {s.userEmail}
+                              </span>
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600">
+                              #{s.sessionNumber || "—"}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-500 whitespace-nowrap">
+                              {s.endedAt
+                                ? new Date(s.endedAt).toLocaleString(
+                                    "en-KE",
+                                    {
+                                      year: "numeric",
+                                      month: "short",
+                                      day: "2-digit",
+                                      hour: "2-digit",
+                                      minute: "2-digit",
+                                    }
+                                  )
+                                : "—"}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                              {Math.floor((s.durationSeconds || 0) / 60)}:
+                              {String((s.durationSeconds || 0) % 60).padStart(
+                                2,
+                                "0"
+                              )}
+                            </td>
+                            <td className="py-3.5 px-4 text-slate-600 whitespace-nowrap">
+                              {s.rateApplied
+                                ? `${s.currency || "KSh"} ${s.rateApplied}/session`
+                                : "Not set"}
+                            </td>
+                            <td className="py-3.5 px-4 font-bold text-[#14532D] whitespace-nowrap">
+                              {s.earned
+                                ? `${s.currency || "KSh"} ${Number(
+                                    s.earned
+                                  ).toLocaleString()}`
+                                : "—"}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <StatusBadge
+                                status={s.completed ? "Completed" : "Pending"}
+                              />
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
             </div>
           )}
 

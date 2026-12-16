@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import {
   Advertisement,
+  DesktopSession,
   NotificationItem,
   ReferralRecord,
   Submission,
@@ -24,6 +25,7 @@ import {
   deleteSubmissionFromFirestore,
   deleteTaskFromFirestore,
   fetchAllAdsFromFirestore,
+  fetchAllDesktopSessionsFromFirestore,
   fetchAllNotificationsFromFirestore,
   fetchAllReferralsFromFirestore,
   fetchAllSubmissionsFromFirestore,
@@ -67,6 +69,7 @@ interface AppContextType {
   transactions: Transaction[];
   referrals: ReferralRecord[];
   ads: Advertisement[];
+  desktopSessions: DesktopSession[];
   notifications: NotificationItem[];
   submitTask: (
     taskId: string,
@@ -116,6 +119,11 @@ interface AppContextType {
     status: UserAccountStatus
   ) => Promise<void>;
   updateUserRole: (userId: string, role: UserRole) => Promise<void>;
+  updateUserDesktopRate: (
+    userId: string,
+    rateTier: string,
+    sessionRate: number
+  ) => Promise<void>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
 
@@ -145,6 +153,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [ads, setAds] = useState<Advertisement[]>([]);
+  const [desktopSessions, setDesktopSessions] = useState<DesktopSession[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
 
   // Load all collections from Firestore on startup
@@ -156,6 +165,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     fetchAllTransactionsFromFirestore().then(setTransactions);
     fetchAllReferralsFromFirestore().then(setReferrals);
     fetchAllAdsFromFirestore().then(setAds);
+    fetchAllDesktopSessionsFromFirestore().then(setDesktopSessions);
     fetchAllNotificationsFromFirestore().then(setNotifications);
   }, []);
 
@@ -1060,6 +1070,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveNotificationToFirestore(notif);
   };
 
+  const updateUserDesktopRate = async (
+    userId: string,
+    rateTier: string,
+    sessionRate: number
+  ) => {
+    const updates: Partial<UserProfile> = {
+      rateTier: rateTier || undefined,
+      sessionRate: Math.max(0, sessionRate) || 0,
+    };
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...updates } : u))
+    );
+    if (user.id === userId) {
+      setUser((prev) => ({ ...prev, ...updates }));
+    }
+    await updateUserInFirestore(userId, updates);
+  };
+
   const grantReferralBonusManual = async (referralId: string) => {
     const refRecord = referrals.find((r) => r.id === referralId);
     if (!refRecord || refRecord.rewardEarned > 0) return;
@@ -1148,6 +1176,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         transactions,
         referrals,
         ads,
+        desktopSessions,
         notifications,
         submitTask,
         updateSubmission,
@@ -1171,6 +1200,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveUserAccount,
         updateUserAccountStatus,
         updateUserRole,
+        updateUserDesktopRate,
         grantReferralBonusManual,
       }}
     >

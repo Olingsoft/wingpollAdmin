@@ -211,6 +211,24 @@ export interface UserProfile {
   assignedAgentName?: string;
   assignedAgentEmail?: string;
   assignedAgentRole?: UserRole;
+  rateTier?: string;
+  sessionRate?: number;
+}
+
+export interface DesktopSession {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  sessionNumber: number;
+  startedAt: string;
+  endedAt: string;
+  durationSeconds: number;
+  completed: boolean;
+  earned: number;
+  rateApplied: number;
+  currency: string;
+  platform: string;
 }
 
 export interface NotificationItem {
