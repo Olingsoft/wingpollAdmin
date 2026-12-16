@@ -20,6 +20,7 @@ import {
   LogOut,
   Megaphone,
   Menu,
+  MonitorPlay,
   MonitorSmartphone,
   MoreVertical,
   PlusCircle,
@@ -38,6 +39,8 @@ import { useApp } from "@/context/AppContext";
 import {
   AdFormat,
   AdPosition,
+  DesktopAdsConfig,
+  DesktopAdPlacement,
   Submission,
   SubmissionFormat,
   Task,
@@ -46,7 +49,13 @@ import {
   TaskDifficulty,
 } from "@/lib/types";
 import { formatFileSize, uploadToCloudinary } from "@/lib/cloudinary";
-import { getFirebaseAuthErrorMessage, WINGPOLL_DOMAIN } from "@/lib/firebase";
+import {
+  DEFAULT_DESKTOP_ADS_CONFIG,
+  fetchDesktopAdsConfig,
+  getFirebaseAuthErrorMessage,
+  saveDesktopAdsConfig,
+  WINGPOLL_DOMAIN,
+} from "@/lib/firebase";
 import { StatsCard } from "@/components/StatsCard";
 import { StatusBadge } from "@/components/StatusBadge";
 import { AdvertisementBanner } from "@/components/AdvertisementBanner";
@@ -61,6 +70,7 @@ type AdminSection =
   | "users"
   | "create_user"
   | "desktop_sessions"
+  | "desktop_ads"
   | "referrals"
   | "withdrawals"
   | "transactions"
@@ -80,6 +90,7 @@ const ADMIN_NAV: {
   { id: "users", label: "Manage Users", icon: Users },
   { id: "create_user", label: "Create Admin User", icon: UserPlus },
   { id: "desktop_sessions", label: "Desktop Sessions", icon: MonitorSmartphone },
+  { id: "desktop_ads", label: "Desktop Ads", icon: MonitorPlay },
   { id: "referrals", label: "Referral Management", icon: UserCheck },
   { id: "withdrawals", label: "Withdrawal Requests", icon: CreditCard },
   { id: "transactions", label: "Transactions", icon: History },
@@ -129,6 +140,10 @@ export default function AdminDashboardPage() {
   const [rateTierDraft, setRateTierDraft] = useState("Basic");
   const [rateDraft, setRateDraft] = useState("0");
   const [rateSaving, setRateSaving] = useState(false);
+  const [desktopAdsDraft, setDesktopAdsDraft] =
+    useState<DesktopAdsConfig>(DEFAULT_DESKTOP_ADS_CONFIG);
+  const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
+  const [adsConfigSaving, setAdsConfigSaving] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
 
   useEffect(() => {
@@ -140,6 +155,15 @@ export default function AdminDashboardPage() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    if (activeTab === "desktop_ads" && !adsConfigLoaded) {
+      fetchDesktopAdsConfig().then((cfg) => {
+        setDesktopAdsDraft(cfg);
+        setAdsConfigLoaded(true);
+      });
+    }
+  }, [activeTab, adsConfigLoaded]);
 
   // Create / Edit Task State
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -2111,6 +2135,321 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* 5C. DESKTOP ADS (ADSTERRA) */}
+          {activeTab === "desktop_ads" && (
+            <div className="space-y-6 max-w-3xl">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Desktop App Advertisements
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Adsterra placements shown inside the Wingpoll desktop app.
+                  Stored in Firestore{" "}
+                  <code className="font-mono">settings/desktopAds</code> and
+                  read by the desktop client — no credentials are exposed to
+                  the app.
+                </p>
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-lg p-6 space-y-5">
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={desktopAdsDraft.enabled}
+                    onChange={(e) =>
+                      setDesktopAdsDraft((d) => ({
+                        ...d,
+                        enabled: e.target.checked,
+                      }))
+                    }
+                    className="w-4 h-4 accent-[#16A34A]"
+                  />
+                  <span className="text-sm font-semibold text-slate-800">
+                    Ads enabled on desktop
+                  </span>
+                </label>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Rotation interval (seconds)
+                  </label>
+                  <input
+                    type="number"
+                    min={10}
+                    max={300}
+                    value={desktopAdsDraft.rotateSeconds}
+                    onChange={(e) =>
+                      setDesktopAdsDraft((d) => ({
+                        ...d,
+                        rotateSeconds: Number(e.target.value) || 30,
+                      }))
+                    }
+                    className="w-32 px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-md"
+                  />
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    How long each placement is shown before rotating to the
+                    next one.
+                  </p>
+                </div>
+
+                <div className="space-y-4">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Placements
+                  </p>
+                  {desktopAdsDraft.placements.map((p, idx) => (
+                    <div
+                      key={p.id || idx}
+                      className="border border-slate-200 rounded-lg p-4 space-y-3 bg-slate-50/50"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={p.enabled}
+                            onChange={(e) =>
+                              setDesktopAdsDraft((d) => ({
+                                ...d,
+                                placements: d.placements.map((pl, i) =>
+                                  i === idx
+                                    ? { ...pl, enabled: e.target.checked }
+                                    : pl
+                                ),
+                              }))
+                            }
+                            className="w-4 h-4 accent-[#16A34A]"
+                          />
+                          <span className="text-xs font-semibold text-slate-700">
+                            Enabled
+                          </span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDesktopAdsDraft((d) => ({
+                              ...d,
+                              placements: d.placements.filter(
+                                (_, i) => i !== idx
+                              ),
+                            }))
+                          }
+                          className="text-[11px] font-semibold text-red-600 hover:text-red-700 cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Name
+                          </label>
+                          <input
+                            type="text"
+                            value={p.name}
+                            onChange={(e) =>
+                              setDesktopAdsDraft((d) => ({
+                                ...d,
+                                placements: d.placements.map((pl, i) =>
+                                  i === idx
+                                    ? { ...pl, name: e.target.value }
+                                    : pl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Format
+                          </label>
+                          <select
+                            value={p.type}
+                            onChange={(e) =>
+                              setDesktopAdsDraft((d) => ({
+                                ...d,
+                                placements: d.placements.map((pl, i) =>
+                                  i === idx
+                                    ? {
+                                        ...pl,
+                                        type: e.target
+                                          .value as DesktopAdPlacement["type"],
+                                      }
+                                    : pl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                          >
+                            <option value="banner">Banner</option>
+                            <option value="native">Native</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Adsterra Key
+                          </label>
+                          <input
+                            type="text"
+                            value={p.key}
+                            onChange={(e) =>
+                              setDesktopAdsDraft((d) => ({
+                                ...d,
+                                placements: d.placements.map((pl, i) =>
+                                  i === idx
+                                    ? { ...pl, key: e.target.value }
+                                    : pl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                            Script URL
+                          </label>
+                          <input
+                            type="text"
+                            value={p.scriptUrl}
+                            onChange={(e) =>
+                              setDesktopAdsDraft((d) => ({
+                                ...d,
+                                placements: d.placements.map((pl, i) =>
+                                  i === idx
+                                    ? { ...pl, scriptUrl: e.target.value }
+                                    : pl
+                                ),
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md font-mono"
+                          />
+                        </div>
+                        {p.type === "banner" && (
+                          <>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                Width (px)
+                              </label>
+                              <input
+                                type="number"
+                                value={p.width ?? 468}
+                                onChange={(e) =>
+                                  setDesktopAdsDraft((d) => ({
+                                    ...d,
+                                    placements: d.placements.map((pl, i) =>
+                                      i === idx
+                                        ? {
+                                            ...pl,
+                                            width: Number(e.target.value),
+                                          }
+                                        : pl
+                                    ),
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                Height (px)
+                              </label>
+                              <input
+                                type="number"
+                                value={p.height ?? 60}
+                                onChange={(e) =>
+                                  setDesktopAdsDraft((d) => ({
+                                    ...d,
+                                    placements: d.placements.map((pl, i) =>
+                                      i === idx
+                                        ? {
+                                            ...pl,
+                                            height: Number(e.target.value),
+                                          }
+                                        : pl
+                                    ),
+                                  }))
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                              />
+                            </div>
+                          </>
+                        )}
+                        {p.type === "native" && (
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                              Height (px)
+                            </label>
+                            <input
+                              type="number"
+                              value={p.height ?? 320}
+                              onChange={(e) =>
+                                setDesktopAdsDraft((d) => ({
+                                  ...d,
+                                  placements: d.placements.map((pl, i) =>
+                                    i === idx
+                                      ? {
+                                          ...pl,
+                                          height: Number(e.target.value),
+                                        }
+                                      : pl
+                                  ),
+                                }))
+                              }
+                              className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                            />
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDesktopAdsDraft((d) => ({
+                        ...d,
+                        placements: [
+                          ...d.placements,
+                          {
+                            id: `placement-${Date.now()}`,
+                            name: "New Placement",
+                            type: "banner",
+                            enabled: true,
+                            key: "",
+                            scriptUrl: "",
+                            width: 468,
+                            height: 60,
+                          },
+                        ],
+                      }))
+                    }
+                    className="text-xs font-semibold text-[#16A34A] hover:text-[#15803d] cursor-pointer"
+                  >
+                    + Add Placement
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={adsConfigSaving}
+                  onClick={async () => {
+                    setAdsConfigSaving(true);
+                    try {
+                      await saveDesktopAdsConfig(desktopAdsDraft);
+                      setUserApprovalToast(
+                        "Desktop ads configuration saved to Firestore."
+                      );
+                    } finally {
+                      setAdsConfigSaving(false);
+                    }
+                  }}
+                  className="px-4 py-2 text-xs font-semibold bg-[#16A34A] text-white rounded-md cursor-pointer disabled:opacity-60"
+                >
+                  {adsConfigSaving ? "Saving..." : "Save Ads Configuration"}
+                </button>
               </div>
             </div>
           )}

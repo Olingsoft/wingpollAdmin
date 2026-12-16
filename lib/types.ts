@@ -231,6 +231,25 @@ export interface DesktopSession {
   platform: string;
 }
 
+export type DesktopAdType = "banner" | "native";
+
+export interface DesktopAdPlacement {
+  id: string;
+  name: string;
+  type: DesktopAdType;
+  enabled: boolean;
+  key: string;
+  scriptUrl: string;
+  width?: number;
+  height?: number;
+}
+
+export interface DesktopAdsConfig {
+  enabled: boolean;
+  rotateSeconds: number;
+  placements: DesktopAdPlacement[];
+}
+
 export interface NotificationItem {
   id: string;
   userId?: string;

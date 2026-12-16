@@ -29,6 +29,7 @@ import {
 } from "firebase/firestore";
 import {
   Advertisement,
+  DesktopAdsConfig,
   DesktopSession,
   NotificationItem,
   ReferralRecord,
@@ -293,6 +294,74 @@ export async function fetchAllDesktopSessionsFromFirestore(): Promise<
     );
   } catch {
     return [];
+  }
+}
+
+/**
+ * Default Adsterra placements for the desktop app — mirrors the units
+ * already used on the public website.
+ */
+export const DEFAULT_DESKTOP_ADS_CONFIG: DesktopAdsConfig = {
+  enabled: true,
+  rotateSeconds: 30,
+  placements: [
+    {
+      id: "banner-468x60",
+      name: "Banner 468×60",
+      type: "banner",
+      enabled: true,
+      key: "68e0a09bbc820de3b32c8d245eebb01f",
+      scriptUrl: "https://bauval.org/22/68e0a09bbc820de3b32c8d245eebb01f",
+      width: 468,
+      height: 60,
+    },
+    {
+      id: "native-1",
+      name: "Native Ad",
+      type: "native",
+      enabled: true,
+      key: "74b05cb9a8071cb8f3021300c428446f",
+      scriptUrl: "https://bauval.org/21/74b05cb9a8071cb8f3021300c428446f",
+      height: 320,
+    },
+  ],
+};
+
+const DESKTOP_ADS_DOC = doc(db, "settings", "desktopAds");
+
+/**
+ * Fetch the desktop ads configuration from Firestore `settings/desktopAds`.
+ * Falls back to the built-in defaults when unset or unreadable.
+ */
+export async function fetchDesktopAdsConfig(): Promise<DesktopAdsConfig> {
+  try {
+    const snap = await getDoc(DESKTOP_ADS_DOC);
+    if (!snap.exists()) return DEFAULT_DESKTOP_ADS_CONFIG;
+    const data = snap.data() as Partial<DesktopAdsConfig>;
+    return {
+      enabled: data.enabled ?? DEFAULT_DESKTOP_ADS_CONFIG.enabled,
+      rotateSeconds:
+        data.rotateSeconds ?? DEFAULT_DESKTOP_ADS_CONFIG.rotateSeconds,
+      placements:
+        Array.isArray(data.placements) && data.placements.length > 0
+          ? data.placements
+          : DEFAULT_DESKTOP_ADS_CONFIG.placements,
+    };
+  } catch {
+    return DEFAULT_DESKTOP_ADS_CONFIG;
+  }
+}
+
+/**
+ * Save the desktop ads configuration to Firestore `settings/desktopAds`.
+ */
+export async function saveDesktopAdsConfig(config: DesktopAdsConfig) {
+  try {
+    await setDoc(DESKTOP_ADS_DOC, JSON.parse(JSON.stringify(config)), {
+      merge: true,
+    });
+  } catch (err) {
+    console.warn("Firestore saveDesktopAdsConfig warning:", err);
   }
 }
 
