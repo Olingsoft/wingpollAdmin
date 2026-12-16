@@ -33,8 +33,7 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function AdminLoginScreen() {
   const router = useRouter();
-  const { user, firebaseUser, authLoading, updateUserProfile, logoutUser } =
-    useApp();
+  const { firebaseUser, authLoading, updateUserProfile } = useApp();
   const [authError, setAuthError] = useState<string | null>(null);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -53,24 +52,8 @@ export function AdminLoginScreen() {
 
   useEffect(() => {
     if (authLoading || !firebaseUser) return;
-    if (user.role === "admin") {
-      router.replace("/admin");
-    } else if (user.role === "agent-admin") {
-      router.replace("/agent-admin");
-    }
-  }, [authLoading, firebaseUser, user.role, router]);
-
-  const routeByRole = (role?: string) => {
-    if (role === "admin") {
-      router.push("/admin");
-      return true;
-    }
-    if (role === "agent-admin") {
-      router.push("/agent-admin");
-      return true;
-    }
-    return false;
-  };
+    router.replace("/admin");
+  }, [authLoading, firebaseUser, router]);
 
   const onSubmit = async (data: LoginFormValues) => {
     setAuthError(null);
@@ -79,11 +62,7 @@ export function AdminLoginScreen() {
       const fbUser = await loginWithEmail(data.email, data.password);
       const savedProfile = await saveUserToFirestore(fbUser);
       updateUserProfile(savedProfile);
-      if (!routeByRole(savedProfile.role)) {
-        setAuthError(
-          "This account does not have Administrator or Agent Admin permissions."
-        );
-      }
+      router.push("/admin");
     } catch (error) {
       setAuthError(getFirebaseAuthErrorMessage(error));
     } finally {
@@ -100,11 +79,7 @@ export function AdminLoginScreen() {
         authProvider: "google",
       });
       updateUserProfile(savedProfile);
-      if (!routeByRole(savedProfile.role)) {
-        setAuthError(
-          "This Google account does not have Administrator or Agent Admin permissions."
-        );
-      }
+      router.push("/admin");
     } catch (error) {
       setAuthError(getFirebaseAuthErrorMessage(error));
     } finally {
@@ -116,65 +91,8 @@ export function AdminLoginScreen() {
     return <WingPollLoader message="Checking Admin Session..." />;
   }
 
-  if (
-    firebaseUser &&
-    (user.role === "admin" || user.role === "agent-admin")
-  ) {
+  if (firebaseUser) {
     return <WingPollLoader message="Redirecting to Console..." />;
-  }
-
-  if (
-    firebaseUser &&
-    user.role !== "admin" &&
-    user.role !== "agent-admin"
-  ) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F8FAFC] p-6">
-        <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-md w-full text-center space-y-4 shadow-xs">
-          <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 flex items-center justify-center mx-auto text-red-600">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <div className="space-y-1.5">
-            <h1 className="text-lg font-bold text-slate-900">
-              Admin Access Restricted
-            </h1>
-            <p className="text-xs text-slate-500 leading-relaxed">
-              Signed in as{" "}
-              <strong className="text-slate-800">
-                {user.email || firebaseUser.email}
-              </strong>{" "}
-              with role{" "}
-              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
-                {user.role || "user"}
-              </span>
-              . Only Administrator and Agent Admin accounts can access this
-              portal.
-            </p>
-          </div>
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={async () => {
-                await logoutUser();
-                setAuthError(null);
-              }}
-              className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803d] rounded-md transition-colors cursor-pointer"
-            >
-              Switch Account
-            </button>
-            <a
-              href={WINGPOLL_DOMAIN}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-5 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
-            >
-              <span>Go to Public Site</span>
-              <ExternalLink className="w-3.5 h-3.5" />
-            </a>
-          </div>
-        </div>
-      </div>
-    );
   }
 
   return (
