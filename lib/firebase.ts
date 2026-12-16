@@ -45,6 +45,16 @@ export const WINGPOLL_DOMAIN = (
   process.env.NEXT_PUBLIC_SITE_URL || "https://wingpoll.co.ke"
 ).replace(/\/$/, "");
 
+// Comma-separated emails that are always granted Super Admin on sign-in.
+// Bootstrap/recovery mechanism: these accounts self-heal to role "admin"
+// and status "Active" even if the Firestore users doc is missing or wrong.
+export const BOOTSTRAP_ADMIN_EMAILS = (
+  process.env.NEXT_PUBLIC_ADMIN_EMAILS || ""
+)
+  .split(",")
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
+
 // Your web app's Firebase configuration loaded from .env
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -168,7 +178,16 @@ export async function saveUserToFirestore(
   const phoneVal =
     extra?.phone || fbUser.phoneNumber || existingData.phone || "";
 
-  const role: UserRole = extra?.role || existingData.role || "user";
+  const userEmail = (
+    fbUser.email ||
+    existingData.email ||
+    ""
+  ).toLowerCase();
+  const isBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.includes(userEmail);
+
+  const role: UserRole =
+    extra?.role ||
+    (isBootstrapAdmin ? "admin" : existingData.role || "user");
   const defaultStatus =
     role === "admin" || role === "agent-admin"
       ? "Active"
@@ -222,7 +241,9 @@ export async function saveUserToFirestore(
     referralRewardPaid: existingData.referralRewardPaid ?? false,
     joinedDate:
       existingData.joinedDate || new Date().toISOString().slice(0, 10),
-    status: existingData.status || defaultStatus,
+    status: isBootstrapAdmin
+      ? "Active"
+      : existingData.status || defaultStatus,
     assignedAgentId,
     assignedAgentName,
     assignedAgentEmail,
