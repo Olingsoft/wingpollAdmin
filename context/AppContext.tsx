@@ -125,6 +125,7 @@ interface AppContextType {
     sessionRate: number,
     onlineRateUsd?: number
   ) => Promise<void>;
+  confirmUserMpesa: (userId: string) => Promise<void>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
 
@@ -1093,6 +1094,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await updateUserInFirestore(userId, updates);
   };
 
+  const confirmUserMpesa = async (userId: string) => {
+    const updates: Partial<UserProfile> = {
+      mpesaConfirmed: true,
+      mpesaConfirmedAt: new Date().toISOString(),
+    };
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...updates } : u))
+    );
+    if (user.id === userId) {
+      setUser((prev) => ({ ...prev, ...updates }));
+    }
+    await updateUserInFirestore(userId, updates);
+  };
+
   const grantReferralBonusManual = async (referralId: string) => {
     const refRecord = referrals.find((r) => r.id === referralId);
     if (!refRecord || refRecord.rewardEarned > 0) return;
@@ -1206,6 +1221,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateUserAccountStatus,
         updateUserRole,
         updateUserDesktopRate,
+        confirmUserMpesa,
         grantReferralBonusManual,
       }}
     >

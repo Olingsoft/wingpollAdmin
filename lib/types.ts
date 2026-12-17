@@ -214,6 +214,8 @@ export interface UserProfile {
   rateTier?: string;
   sessionRate?: number;
   onlineRateUsd?: number;
+  mpesaConfirmed?: boolean;
+  mpesaConfirmedAt?: string;
 }
 
 export interface DesktopSession {

@@ -27,6 +27,7 @@ import {
   Power,
   Settings,
   ShieldCheck,
+  Smartphone,
   Trash2,
   Upload,
   UserCheck,
@@ -136,6 +137,7 @@ export default function AdminDashboardPage() {
     updateUserAccountStatus,
     updateUserRole,
     updateUserDesktopRate,
+    confirmUserMpesa,
     grantReferralBonusManual,
   } = useApp();
 
@@ -149,6 +151,7 @@ export default function AdminDashboardPage() {
   const [rateDraft, setRateDraft] = useState("0");
   const [onlineRateDraft, setOnlineRateDraft] = useState("");
   const [rateSaving, setRateSaving] = useState(false);
+  const [mpesaSaving, setMpesaSaving] = useState(false);
   const [desktopAdsDraft, setDesktopAdsDraft] =
     useState<DesktopAdsConfig>(DEFAULT_DESKTOP_ADS_CONFIG);
   const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
@@ -1981,6 +1984,71 @@ export default function AdminDashboardPage() {
                           >
                             {rateSaving ? "Saving..." : "Save Desktop Rate"}
                           </button>
+                        </div>
+
+                        <div className="rounded-lg border border-slate-200 bg-slate-50/60 p-3 space-y-2.5">
+                          <div className="flex items-center gap-1.5">
+                            <Smartphone className="w-3.5 h-3.5 text-slate-500" />
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                              Payout Number (M-Pesa)
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 rounded-md bg-white border border-slate-200 px-2.5 py-2">
+                            <div className="min-w-0">
+                              <p className="text-xs font-semibold text-slate-800 truncate">
+                                {selectedActionUser.mpesaNumber ||
+                                  selectedActionUser.phone ||
+                                  "No number saved"}
+                              </p>
+                              <p className="text-[10px] text-slate-400">
+                                {selectedActionUser.mpesaConfirmed
+                                  ? `Confirmed${
+                                      selectedActionUser.mpesaConfirmedAt
+                                        ? ` ${new Date(
+                                            selectedActionUser.mpesaConfirmedAt
+                                          ).toLocaleDateString()}`
+                                        : ""
+                                    }`
+                                  : "Awaiting confirmation"}
+                              </p>
+                            </div>
+                            {selectedActionUser.mpesaConfirmed ? (
+                              <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">
+                                Confirmed
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={
+                                  mpesaSaving ||
+                                  !(selectedActionUser.mpesaNumber ||
+                                    selectedActionUser.phone)
+                                }
+                                onClick={async () => {
+                                  setMpesaSaving(true);
+                                  try {
+                                    await confirmUserMpesa(
+                                      selectedActionUser.id
+                                    );
+                                    setUserApprovalToast(
+                                      `M-Pesa number for ${selectedActionUser.name} confirmed — desktop payouts enabled.`
+                                    );
+                                  } finally {
+                                    setMpesaSaving(false);
+                                  }
+                                }}
+                                className="shrink-0 px-2.5 py-1 text-[11px] font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-50"
+                              >
+                                {mpesaSaving ? "..." : "Confirm"}
+                              </button>
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-400 leading-snug">
+                            Desktop users save their M-Pesa number in the
+                            Payments tab. Confirm the number once —
+                            withdrawals are paid out twice monthly
+                            (1st–15th, 16th–end).
+                          </p>
                         </div>
 
                         {(selectedActionUser.status === "Pending Approval" ||
