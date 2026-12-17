@@ -126,6 +126,7 @@ interface AppContextType {
     onlineRateUsd?: number
   ) => Promise<void>;
   confirmUserMpesa: (userId: string) => Promise<void>;
+  markUserPaid: (userId: string) => Promise<void>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
 
@@ -1108,6 +1109,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     await updateUserInFirestore(userId, updates);
   };
 
+  const markUserPaid = async (userId: string) => {
+    const target = allUsers.find((u) => u.id === userId);
+    if (!target) return;
+    const payout = target.availableBalance || 0;
+    const updates: Partial<UserProfile> = {
+      availableBalance: 0,
+      totalEarnings: 0,
+      pendingEarnings: 0,
+      presenceEarnings: 0,
+      onlineSeconds: 0,
+    };
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...updates } : u))
+    );
+    if (user.id === userId) {
+      setUser((prev) => ({ ...prev, ...updates }));
+    }
+    await updateUserInFirestore(userId, updates);
+    if (payout > 0) {
+      await saveTransactionToFirestore({
+        id: `PAYOUT-${Date.now()}`,
+        userId,
+        reference: `PAY-${Math.floor(10000 + Math.random() * 90000)}`,
+        date: new Date().toISOString(),
+        description: `Admin payout — balance settled (KSh ${payout.toLocaleString()})`,
+        amount: payout,
+        type: "Payout",
+        status: "Completed",
+      });
+    }
+  };
+
   const grantReferralBonusManual = async (referralId: string) => {
     const refRecord = referrals.find((r) => r.id === referralId);
     if (!refRecord || refRecord.rewardEarned > 0) return;
@@ -1222,6 +1255,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateUserRole,
         updateUserDesktopRate,
         confirmUserMpesa,
+        markUserPaid,
         grantReferralBonusManual,
       }}
     >

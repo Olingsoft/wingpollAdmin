@@ -78,6 +78,7 @@ type AdminSection =
   | "submissions"
   | "users"
   | "create_user"
+  | "payouts"
   | "desktop_sessions"
   | "desktop_ads"
   | "referrals"

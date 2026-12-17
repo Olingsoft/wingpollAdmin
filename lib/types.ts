@@ -109,7 +109,8 @@ export type TransactionType =
   | "Referral Reward"
   | "Daily Video Ad"
   | "Withdrawal"
-  | "Withdrawal Reversal";
+  | "Withdrawal Reversal"
+  | "Payout";
 
 export type TransactionStatus = "Completed" | "Processing" | "Failed" | "Pending";
 
@@ -218,6 +219,8 @@ export interface UserProfile {
   mpesaConfirmedAt?: string;
   desktopVersion?: string;
   desktopLastSeen?: string;
+  onlineSeconds?: number;
+  presenceEarnings?: number;
 }
 
 export interface DesktopSession {
