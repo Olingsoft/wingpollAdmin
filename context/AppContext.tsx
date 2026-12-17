@@ -129,7 +129,10 @@ interface AppContextType {
   ) => Promise<void>;
   confirmUserMpesa: (userId: string) => Promise<void>;
   markUserPaid: (userId: string) => Promise<void>;
-  sendWithdrawalInvite: (userId: string) => Promise<string | null>;
+  sendWithdrawalInvite: (
+    userId: string,
+    custom?: { subject?: string; body?: string }
+  ) => Promise<string | null>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
 
@@ -1144,33 +1147,52 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const sendWithdrawalInvite = async (userId: string) => {
+  const sendWithdrawalInvite = async (
+    userId: string,
+    custom?: { subject?: string; body?: string }
+  ) => {
     const target = allUsers.find((u) => u.id === userId);
     if (!target?.email) return null;
     const amount = Math.floor(target.availableBalance || 0);
     const link = `${WINGPOLL_DOMAIN}/en-ke/dashboard/withdrawals${
       amount >= 550 ? `?amount=${amount}` : ""
     }`;
+    const name = target.name || "there";
+    const subject =
+      custom?.subject?.trim() ||
+      "Your Wingpoll withdrawal is ready to request";
+    const body =
+      custom?.body?.trim() ||
+      `Hi ${name},\n\n` +
+        `You have KSh ${amount.toLocaleString()} available in your ` +
+        `Wingpoll account. Tap the button below to request your ` +
+        `M-Pesa withdrawal.\n\n` +
+        `Withdrawals are paid out twice monthly (1st–15th and ` +
+        `16th–end of month).`;
+    const paragraphs = body
+      .split(/\n{2,}/)
+      .map(
+        (p) =>
+          `<p style="margin:0 0 12px">${p
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/\n/g, "<br>")}</p>`
+      )
+      .join("");
     const inviteAt = new Date().toISOString();
     await queueMailToFirestore({
       to: target.email,
-      subject: "Your Wingpoll withdrawal is ready to request",
-      text:
-        `Hi ${target.name || "there"},\n\n` +
-        `You have KSh ${amount.toLocaleString()} available. ` +
-        `Tap the link to request your M-Pesa withdrawal:\n${link}\n\n` +
-        `Withdrawals are paid out twice monthly (1st–15th and ` +
-        `16th–end of month).`,
+      subject,
+      text: `${body}\n\nRequest withdrawal: ${link}`,
       html:
-        `<p>Hi ${target.name || "there"},</p>` +
-        `<p>You have <strong>KSh ${amount.toLocaleString()}</strong> ` +
-        `available. Tap the button to request your M-Pesa ` +
-        `withdrawal:</p>` +
-        `<p><a href="${link}" style="display:inline-block;padding:12px 24px;` +
-        `background:#16a34a;color:#fff;text-decoration:none;` +
-        `border-radius:8px;font-weight:bold">Request Withdrawal</a></p>` +
-        `<p style="font-size:12px;color:#64748b">Withdrawals are paid ` +
-        `out twice monthly (1st–15th and 16th–end of month).</p>`,
+        `<div style="font-family:Arial,sans-serif;font-size:14px;` +
+        `color:#0f172a;max-width:560px">${paragraphs}` +
+        `<p style="margin:16px 0"><a href="${link}" ` +
+        `style="display:inline-block;padding:12px 24px;background:#16a34a;` +
+        `color:#fff;text-decoration:none;border-radius:8px;` +
+        `font-weight:bold">Request Withdrawal</a></p>` +
+        `<p style="font-size:12px;color:#64748b">Or paste this link: ` +
+        `<a href="${link}">${link}</a></p></div>`,
     });
     const updates: Partial<UserProfile> = {
       lastPayoutInviteAt: inviteAt,

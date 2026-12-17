@@ -18,6 +18,7 @@ import {
   LayoutDashboard,
   Loader2,
   LogOut,
+  Mail,
   Megaphone,
   Menu,
   MonitorPlay,
@@ -48,6 +49,7 @@ import {
   TaskAttachment,
   TaskCategory,
   TaskDifficulty,
+  UserProfile,
 } from "@/lib/types";
 import { formatFileSize, uploadToCloudinary } from "@/lib/cloudinary";
 import {
@@ -161,6 +163,9 @@ export default function AdminDashboardPage() {
   );
   const [reviewWthId, setReviewWthId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState("");
+  const [inviteUser, setInviteUser] = useState<UserProfile | null>(null);
+  const [inviteSubject, setInviteSubject] = useState("");
+  const [inviteBody, setInviteBody] = useState("");
   const [desktopAdsDraft, setDesktopAdsDraft] =
     useState<DesktopAdsConfig>(DEFAULT_DESKTOP_ADS_CONFIG);
   const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
@@ -3181,10 +3186,6 @@ export default function AdminDashboardPage() {
                                 (secs % 3600) / 60
                               )}m`
                             : `${Math.floor(secs / 60)}m`;
-                        const hasEarnings =
-                          (u.availableBalance || 0) > 0 ||
-                          (u.totalEarnings || 0) > 0 ||
-                          secs > 0;
                         return (
                           <tr key={u.id} className="hover:bg-slate-50/60">
                             <td className="py-3 px-4">
@@ -3231,57 +3232,29 @@ export default function AdminDashboardPage() {
                                     inviteSendingId === u.id ||
                                     !(u.availableBalance || 0)
                                   }
-                                  onClick={async () => {
-                                    setInviteSendingId(u.id);
-                                    try {
-                                      const link =
-                                        await sendWithdrawalInvite(u.id);
-                                      if (link) {
-                                        try {
-                                          await navigator.clipboard.writeText(
-                                            link
-                                          );
-                                        } catch {
-                                          /* clipboard unavailable */
-                                        }
-                                        setUserApprovalToast(
-                                          `Withdrawal invite queued for ${u.name} — link copied to clipboard.`
-                                        );
-                                      } else {
-                                        setUserApprovalToast(
-                                          `${u.name} has no email on file.`
-                                        );
-                                      }
-                                    } finally {
-                                      setInviteSendingId(null);
-                                    }
+                                  onClick={() => {
+                                    const amt = Math.floor(
+                                      u.availableBalance || 0
+                                    );
+                                    const link = `${WINGPOLL_DOMAIN}/en-ke/dashboard/withdrawals${
+                                      amt >= 550 ? `?amount=${amt}` : ""
+                                    }`;
+                                    setInviteUser(u);
+                                    setInviteSubject(
+                                      "Your Wingpoll withdrawal is ready to request"
+                                    );
+                                    setInviteBody(
+                                      `Hi ${u.name || "there"},\n\n` +
+                                        `You have KSh ${amt.toLocaleString()} available in your Wingpoll account. Tap the button below to request your M-Pesa withdrawal.\n\n` +
+                                        `Withdrawal link: ${link}\n\n` +
+                                        `Withdrawals are paid out twice monthly (1st–15th and 16th–end of month).`
+                                    );
                                   }}
                                   className="px-2.5 py-1.5 text-[11px] font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors cursor-pointer disabled:opacity-40"
                                 >
                                   {inviteSendingId === u.id
                                     ? "..."
                                     : "Send Link"}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={!hasEarnings}
-                                  onClick={async () => {
-                                    if (
-                                      !window.confirm(
-                                        `Mark ${u.name} as paid? Their balance (KSh ${(
-                                          u.availableBalance || 0
-                                        ).toLocaleString()}) will be settled and earnings/online time reset to zero.`
-                                      )
-                                    )
-                                      return;
-                                    await markUserPaid(u.id);
-                                    setUserApprovalToast(
-                                      `${u.name} marked as paid — balance settled and period totals reset.`
-                                    );
-                                  }}
-                                  className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                                >
-                                  Mark Paid
                                 </button>
                               </div>
                             </td>
@@ -3795,6 +3768,109 @@ export default function AdminDashboardPage() {
             </div>
           );
         })()}
+
+        {/* Withdrawal invite composer — custom email to the user */}
+        {inviteUser && (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+            onClick={() => setInviteUser(null)}
+          >
+            <div
+              className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-lg w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Send Withdrawal Invite
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    To: {inviteUser.email} · Balance: KSh{" "}
+                    {(inviteUser.availableBalance || 0).toLocaleString()}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setInviteUser(null)}
+                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-5 py-5 space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Subject
+                  </label>
+                  <input
+                    type="text"
+                    value={inviteSubject}
+                    onChange={(e) => setInviteSubject(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#16A34A]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Message
+                  </label>
+                  <textarea
+                    rows={9}
+                    value={inviteBody}
+                    onChange={(e) => setInviteBody(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#16A34A] font-mono"
+                  />
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    A green &quot;Request Withdrawal&quot; button linked to
+                    their balance is appended automatically.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={inviteSendingId === inviteUser.id}
+                  onClick={async () => {
+                    setInviteSendingId(inviteUser.id);
+                    try {
+                      const link = await sendWithdrawalInvite(
+                        inviteUser.id,
+                        {
+                          subject: inviteSubject,
+                          body: inviteBody,
+                        }
+                      );
+                      if (link) {
+                        try {
+                          await navigator.clipboard.writeText(link);
+                        } catch {
+                          /* clipboard unavailable */
+                        }
+                        setUserApprovalToast(
+                          `Withdrawal invite emailed to ${inviteUser.email} — link copied to clipboard.`
+                        );
+                        setInviteUser(null);
+                      } else {
+                        setUserApprovalToast(
+                          `${inviteUser.name} has no email on file.`
+                        );
+                      }
+                    } finally {
+                      setInviteSendingId(null);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold rounded-md flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>
+                    {inviteSendingId === inviteUser.id
+                      ? "Sending..."
+                      : "Send Email"}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
