@@ -269,10 +269,20 @@ export async function fetchAllUsersFromFirestore(): Promise<UserProfile[]> {
     const snap = await getDocs(collection(db, "users"));
     const list: UserProfile[] = [];
     snap.forEach((docSnap) => {
-      list.push(docSnap.data() as UserProfile);
+      const data = docSnap.data() as Partial<UserProfile>;
+      list.push({
+        ...(data as UserProfile),
+        // The Firestore document ID is the Firebase UID — always prefer
+        // it over a possibly-missing `id` field inside the document.
+        id: docSnap.id,
+        email: data.email || "",
+      });
     });
-    return list;
-  } catch {
+    return list.sort((a, b) =>
+      String(b.joinedDate || "").localeCompare(String(a.joinedDate || ""))
+    );
+  } catch (err) {
+    console.warn("Firestore fetchAllUsersFromFirestore warning:", err);
     return [];
   }
 }
