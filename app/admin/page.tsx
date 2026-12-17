@@ -62,6 +62,14 @@ import { AdvertisementBanner } from "@/components/AdvertisementBanner";
 import { TransactionTable } from "@/components/TransactionTable";
 import { EarningsChart } from "@/components/EarningsChart";
 
+// Suggested desktop online-presence rates (USD/hour) per rate tier.
+const TIER_ONLINE_RATES: Record<string, number> = {
+  Basic: 0.1,
+  Apprentice: 0.25,
+  Advance: 0.5,
+  Pro: 1.0,
+};
+
 type AdminSection =
   | "overview"
   | "manage_tasks"
@@ -139,6 +147,7 @@ export default function AdminDashboardPage() {
   const [openUserMenuId, setOpenUserMenuId] = useState<string | null>(null);
   const [rateTierDraft, setRateTierDraft] = useState("Basic");
   const [rateDraft, setRateDraft] = useState("0");
+  const [onlineRateDraft, setOnlineRateDraft] = useState("");
   const [rateSaving, setRateSaving] = useState(false);
   const [desktopAdsDraft, setDesktopAdsDraft] =
     useState<DesktopAdsConfig>(DEFAULT_DESKTOP_ADS_CONFIG);
@@ -1713,6 +1722,13 @@ export default function AdminDashboardPage() {
                                 </span>
                                 <p className="text-[11px] text-slate-500 mt-0.5">
                                   KSh {u.sessionRate}/session
+                                  {u.onlineRateUsd != null &&
+                                    u.onlineRateUsd > 0 && (
+                                      <span className="text-emerald-600">
+                                        {" "}
+                                        · ${u.onlineRateUsd}/hr online
+                                      </span>
+                                    )}
                                 </p>
                               </div>
                             ) : (
@@ -1755,6 +1771,11 @@ export default function AdminDashboardPage() {
                                   setRateTierDraft(u.rateTier || "Basic");
                                   setRateDraft(
                                     String(u.sessionRate ?? 0)
+                                  );
+                                  setOnlineRateDraft(
+                                    u.onlineRateUsd != null
+                                      ? String(u.onlineRateUsd)
+                                      : ""
                                   );
                                   setOpenUserMenuId(u.id);
                                 }}
@@ -1878,7 +1899,7 @@ export default function AdminDashboardPage() {
                               Desktop Session Payout
                             </p>
                           </div>
-                          <div className="grid grid-cols-2 gap-2">
+                          <div className="grid grid-cols-3 gap-2">
                             <div>
                               <label className="block text-[10px] font-semibold text-slate-500 mb-1">
                                 Rate Tier
@@ -1910,6 +1931,26 @@ export default function AdminDashboardPage() {
                                 className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
                               />
                             </div>
+                            <div>
+                              <label className="block text-[10px] font-semibold text-slate-500 mb-1">
+                                USD / online hr
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.05"
+                                value={onlineRateDraft}
+                                placeholder={
+                                  TIER_ONLINE_RATES[rateTierDraft] != null
+                                    ? `≈ $${TIER_ONLINE_RATES[rateTierDraft]}`
+                                    : "e.g. 0.5"
+                                }
+                                onChange={(e) =>
+                                  setOnlineRateDraft(e.target.value)
+                                }
+                                className="w-full px-2 py-1.5 text-xs bg-white border border-slate-200 rounded-md"
+                              />
+                            </div>
                           </div>
                           <button
                             type="button"
@@ -1920,10 +1961,17 @@ export default function AdminDashboardPage() {
                                 await updateUserDesktopRate(
                                   selectedActionUser.id,
                                   rateTierDraft,
-                                  parseFloat(rateDraft) || 0
+                                  parseFloat(rateDraft) || 0,
+                                  onlineRateDraft.trim() === ""
+                                    ? undefined
+                                    : parseFloat(onlineRateDraft) || 0
                                 );
                                 setUserApprovalToast(
-                                  `Desktop rate for ${selectedActionUser.name} set to ${rateTierDraft} — KSh ${parseFloat(rateDraft) || 0}/session.`
+                                  `Desktop rate for ${selectedActionUser.name} set to ${rateTierDraft} — KSh ${parseFloat(rateDraft) || 0}/session${
+                                    onlineRateDraft.trim() !== ""
+                                      ? `, $${parseFloat(onlineRateDraft) || 0}/online hr`
+                                      : ""
+                                  }.`
                                 );
                               } finally {
                                 setRateSaving(false);

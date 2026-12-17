@@ -213,6 +213,7 @@ export interface UserProfile {
   assignedAgentRole?: UserRole;
   rateTier?: string;
   sessionRate?: number;
+  onlineRateUsd?: number;
 }
 
 export interface DesktopSession {

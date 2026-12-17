@@ -122,7 +122,8 @@ interface AppContextType {
   updateUserDesktopRate: (
     userId: string,
     rateTier: string,
-    sessionRate: number
+    sessionRate: number,
+    onlineRateUsd?: number
   ) => Promise<void>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
@@ -1073,11 +1074,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateUserDesktopRate = async (
     userId: string,
     rateTier: string,
-    sessionRate: number
+    sessionRate: number,
+    onlineRateUsd?: number
   ) => {
     const updates: Partial<UserProfile> = {
       rateTier: rateTier || undefined,
       sessionRate: Math.max(0, sessionRate) || 0,
+      ...(onlineRateUsd !== undefined
+        ? { onlineRateUsd: Math.max(0, onlineRateUsd) }
+        : {}),
     };
     setAllUsers((prev) =>
       prev.map((u) => (u.id === userId ? { ...u, ...updates } : u))
