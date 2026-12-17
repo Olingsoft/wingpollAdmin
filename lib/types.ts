@@ -216,6 +216,8 @@ export interface UserProfile {
   onlineRateUsd?: number;
   mpesaConfirmed?: boolean;
   mpesaConfirmedAt?: string;
+  desktopVersion?: string;
+  desktopLastSeen?: string;
 }
 
 export interface DesktopSession {

@@ -2049,6 +2049,16 @@ export default function AdminDashboardPage() {
                             withdrawals are paid out twice monthly
                             (1st–15th, 16th–end).
                           </p>
+                          {selectedActionUser.desktopVersion && (
+                            <p className="text-[10px] text-slate-400 leading-snug pt-1 border-t border-slate-200">
+                              Desktop app v
+                              {selectedActionUser.desktopVersion}
+                              {selectedActionUser.desktopLastSeen &&
+                                ` · last seen ${new Date(
+                                  selectedActionUser.desktopLastSeen
+                                ).toLocaleString()}`}
+                            </p>
+                          )}
                         </div>
 
                         {(selectedActionUser.status === "Pending Approval" ||
