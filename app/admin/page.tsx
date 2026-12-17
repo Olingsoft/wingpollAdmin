@@ -99,6 +99,7 @@ const ADMIN_NAV: {
   { id: "submissions", label: "Task Submissions", icon: ClipboardCheck },
   { id: "users", label: "Manage Users", icon: Users },
   { id: "create_user", label: "Create Admin User", icon: UserPlus },
+  { id: "payouts", label: "Pay Users", icon: Wallet },
   { id: "desktop_sessions", label: "Desktop Sessions", icon: MonitorSmartphone },
   { id: "desktop_ads", label: "Desktop Ads", icon: MonitorPlay },
   { id: "referrals", label: "Referral Management", icon: UserCheck },
@@ -139,6 +140,7 @@ export default function AdminDashboardPage() {
     updateUserRole,
     updateUserDesktopRate,
     confirmUserMpesa,
+    markUserPaid,
     grantReferralBonusManual,
   } = useApp();
 
@@ -3125,6 +3127,113 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* PAYOUTS — mark users paid & reset their period totals */}
+          {activeTab === "payouts" && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Pay Users
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Mark a user&apos;s period earnings as paid. This settles
+                  their balance and resets earnings &amp; online time to
+                  zero — payouts run twice monthly (1st–15th,
+                  16th–end).
+                </p>
+              </div>
+              <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 text-slate-500 uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">User</th>
+                      <th className="py-3 px-4">Balance</th>
+                      <th className="py-3 px-4">Total Earned</th>
+                      <th className="py-3 px-4">Online Time</th>
+                      <th className="py-3 px-4">M-Pesa</th>
+                      <th className="py-3 px-4 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {[...allUsers]
+                      .sort(
+                        (a, b) =>
+                          (b.availableBalance || 0) -
+                          (a.availableBalance || 0)
+                      )
+                      .map((u) => {
+                        const secs = u.onlineSeconds || 0;
+                        const online =
+                          secs >= 3600
+                            ? `${Math.floor(secs / 3600)}h ${Math.floor(
+                                (secs % 3600) / 60
+                              )}m`
+                            : `${Math.floor(secs / 60)}m`;
+                        const hasEarnings =
+                          (u.availableBalance || 0) > 0 ||
+                          (u.totalEarnings || 0) > 0 ||
+                          secs > 0;
+                        return (
+                          <tr key={u.id} className="hover:bg-slate-50/60">
+                            <td className="py-3 px-4">
+                              <p className="font-semibold text-slate-800">
+                                {u.name}
+                              </p>
+                              <p className="text-[11px] text-slate-400">
+                                {u.email}
+                              </p>
+                            </td>
+                            <td className="py-3 px-4 font-bold text-[#16A34A]">
+                              KSh {(u.availableBalance || 0).toLocaleString()}
+                            </td>
+                            <td className="py-3 px-4 font-semibold text-slate-700">
+                              KSh {(u.totalEarnings || 0).toLocaleString()}
+                            </td>
+                            <td className="py-3 px-4 text-slate-600">
+                              {online}
+                            </td>
+                            <td className="py-3 px-4">
+                              {u.mpesaConfirmed ? (
+                                <span className="inline-block px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
+                                  Confirmed
+                                </span>
+                              ) : (
+                                <span className="text-[11px] text-slate-400">
+                                  {u.mpesaNumber || u.phone || "—"}
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-3 px-4 text-right">
+                              <button
+                                type="button"
+                                disabled={!hasEarnings}
+                                onClick={async () => {
+                                  if (
+                                    !window.confirm(
+                                      `Mark ${u.name} as paid? Their balance (KSh ${(
+                                        u.availableBalance || 0
+                                      ).toLocaleString()}) will be settled and earnings/online time reset to zero.`
+                                    )
+                                  )
+                                    return;
+                                  await markUserPaid(u.id);
+                                  setUserApprovalToast(
+                                    `${u.name} marked as paid — balance settled and period totals reset.`
+                                  );
+                                }}
+                                className="px-3 py-1.5 text-[11px] font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                              >
+                                Mark Paid
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
               </div>
             </div>
           )}
