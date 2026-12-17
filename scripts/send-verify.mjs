@@ -1,4 +1,5 @@
 // Send a Firebase email-verification link to support@wingpoll.co.ke
+import { readFileSync } from "node:fs";
 import { initializeApp } from "firebase/app";
 import {
   getAuth,
@@ -9,6 +10,19 @@ import {
 
 const EMAIL = "support@wingpoll.co.ke";
 const PASSWORD = process.env.ADMIN_BOOTSTRAP_PASSWORD;
+
+const env = Object.fromEntries(
+  readFileSync(".env.local", "utf8")
+    .split(/\r?\n/)
+    .filter((l) => l.includes("=") && !l.trim().startsWith("#"))
+    .map((l) => {
+      const i = l.indexOf("=");
+      return [l.slice(0, i).trim(), l.slice(i + 1).trim().replace(/^"|"$/g, "")];
+    })
+);
+for (const [k, v] of Object.entries(env)) {
+  process.env[k] = v;
+}
 
 const app = initializeApp({
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
