@@ -3236,7 +3236,7 @@ export default function AdminDashboardPage() {
                                     const amt = Math.floor(
                                       u.availableBalance || 0
                                     );
-                                    const link = `${WINGPOLL_DOMAIN}/en-ke/dashboard/withdrawals${
+                                    const link = `${WINGPOLL_DOMAIN}/en-ke/withdraw-request${
                                       amt >= 550 ? `?amount=${amt}` : ""
                                     }`;
                                     setInviteUser(u);

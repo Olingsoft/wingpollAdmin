@@ -1154,7 +1154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const target = allUsers.find((u) => u.id === userId);
     if (!target?.email) return null;
     const amount = Math.floor(target.availableBalance || 0);
-    const link = `${WINGPOLL_DOMAIN}/en-ke/dashboard/withdrawals${
+    const link = `${WINGPOLL_DOMAIN}/en-ke/withdraw-request${
       amount >= 550 ? `?amount=${amount}` : ""
     }`;
     const name = target.name || "there";
