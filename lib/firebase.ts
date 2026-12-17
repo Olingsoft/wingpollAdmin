@@ -598,6 +598,32 @@ export async function saveTransactionToFirestore(txn: Transaction) {
   }
 }
 
+/**
+ * Queue a transactional email via the Firestore `mail` collection.
+ * Requires the "Trigger Email" Firebase extension (or equivalent
+ * mail-handler) — the doc sits harmlessly if it isn't installed.
+ */
+export async function queueMailToFirestore(mail: {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+}) {
+  try {
+    const ref = doc(collection(db, "mail"));
+    await setDoc(ref, {
+      to: mail.to,
+      message: {
+        subject: mail.subject,
+        html: mail.html,
+        ...(mail.text ? { text: mail.text } : {}),
+      },
+    });
+  } catch (err) {
+    console.warn("Firestore queueMailToFirestore warning:", err);
+  }
+}
+
 export async function fetchAllTransactionsFromFirestore(): Promise<
   Transaction[]
 > {

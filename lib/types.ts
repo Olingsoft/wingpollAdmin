@@ -221,6 +221,7 @@ export interface UserProfile {
   desktopLastSeen?: string;
   onlineSeconds?: number;
   presenceEarnings?: number;
+  lastPayoutInviteAt?: string;
 }
 
 export interface DesktopSession {

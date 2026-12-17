@@ -141,6 +141,7 @@ export default function AdminDashboardPage() {
     updateUserDesktopRate,
     confirmUserMpesa,
     markUserPaid,
+    sendWithdrawalInvite,
     grantReferralBonusManual,
   } = useApp();
 
@@ -155,6 +156,11 @@ export default function AdminDashboardPage() {
   const [onlineRateDraft, setOnlineRateDraft] = useState("");
   const [rateSaving, setRateSaving] = useState(false);
   const [mpesaSaving, setMpesaSaving] = useState(false);
+  const [inviteSendingId, setInviteSendingId] = useState<string | null>(
+    null
+  );
+  const [reviewWthId, setReviewWthId] = useState<string | null>(null);
+  const [reviewNotes, setReviewNotes] = useState("");
   const [desktopAdsDraft, setDesktopAdsDraft] =
     useState<DesktopAdsConfig>(DEFAULT_DESKTOP_ADS_CONFIG);
   const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
@@ -3114,13 +3120,17 @@ export default function AdminDashboardPage() {
                             <StatusBadge status={wth.status} />
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                            <Link
-                              href={`/admin/withdrawals/${wth.id}`}
-                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#16A34A] hover:bg-[#15803d] text-white transition-colors"
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setReviewNotes("");
+                                setReviewWthId(wth.id);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-md bg-[#16A34A] hover:bg-[#15803d] text-white transition-colors cursor-pointer"
                             >
                               <CreditCard className="w-3.5 h-3.5" />
                               <span>Review</span>
-                            </Link>
+                            </button>
                           </td>
                         </tr>
                       ))}
@@ -3131,18 +3141,17 @@ export default function AdminDashboardPage() {
             </div>
           )}
 
-          {/* PAYOUTS — mark users paid & reset their period totals */}
+          {/* PAYOUTS — payment management: invite links & mark paid */}
           {activeTab === "payouts" && (
             <div className="space-y-4">
               <div>
                 <h2 className="text-lg font-bold text-slate-900">
-                  Pay Users
+                  Payment Management
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Mark a user&apos;s period earnings as paid. This settles
-                  their balance and resets earnings &amp; online time to
-                  zero — payouts run twice monthly (1st–15th,
-                  16th–end).
+                  Review user balances, send a withdrawal invite link by
+                  email, then mark users paid once M-Pesa is sent —
+                  payouts run twice monthly (1st–15th, 16th–end).
                 </p>
               </div>
               <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
@@ -3154,7 +3163,7 @@ export default function AdminDashboardPage() {
                       <th className="py-3 px-4">Total Earned</th>
                       <th className="py-3 px-4">Online Time</th>
                       <th className="py-3 px-4">M-Pesa</th>
-                      <th className="py-3 px-4 text-right">Action</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -3184,6 +3193,14 @@ export default function AdminDashboardPage() {
                               </p>
                               <p className="text-[11px] text-slate-400">
                                 {u.email}
+                                {u.lastPayoutInviteAt && (
+                                  <span className="block text-emerald-600">
+                                    Invite sent{" "}
+                                    {new Date(
+                                      u.lastPayoutInviteAt
+                                    ).toLocaleDateString()}
+                                  </span>
+                                )}
                               </p>
                             </td>
                             <td className="py-3 px-4 font-bold text-[#16A34A]">
@@ -3207,27 +3224,66 @@ export default function AdminDashboardPage() {
                               )}
                             </td>
                             <td className="py-3 px-4 text-right">
-                              <button
-                                type="button"
-                                disabled={!hasEarnings}
-                                onClick={async () => {
-                                  if (
-                                    !window.confirm(
-                                      `Mark ${u.name} as paid? Their balance (KSh ${(
-                                        u.availableBalance || 0
-                                      ).toLocaleString()}) will be settled and earnings/online time reset to zero.`
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={
+                                    inviteSendingId === u.id ||
+                                    !(u.availableBalance || 0)
+                                  }
+                                  onClick={async () => {
+                                    setInviteSendingId(u.id);
+                                    try {
+                                      const link =
+                                        await sendWithdrawalInvite(u.id);
+                                      if (link) {
+                                        try {
+                                          await navigator.clipboard.writeText(
+                                            link
+                                          );
+                                        } catch {
+                                          /* clipboard unavailable */
+                                        }
+                                        setUserApprovalToast(
+                                          `Withdrawal invite queued for ${u.name} — link copied to clipboard.`
+                                        );
+                                      } else {
+                                        setUserApprovalToast(
+                                          `${u.name} has no email on file.`
+                                        );
+                                      }
+                                    } finally {
+                                      setInviteSendingId(null);
+                                    }
+                                  }}
+                                  className="px-2.5 py-1.5 text-[11px] font-semibold bg-sky-600 hover:bg-sky-700 text-white rounded-md transition-colors cursor-pointer disabled:opacity-40"
+                                >
+                                  {inviteSendingId === u.id
+                                    ? "..."
+                                    : "Send Link"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={!hasEarnings}
+                                  onClick={async () => {
+                                    if (
+                                      !window.confirm(
+                                        `Mark ${u.name} as paid? Their balance (KSh ${(
+                                          u.availableBalance || 0
+                                        ).toLocaleString()}) will be settled and earnings/online time reset to zero.`
+                                      )
                                     )
-                                  )
-                                    return;
-                                  await markUserPaid(u.id);
-                                  setUserApprovalToast(
-                                    `${u.name} marked as paid — balance settled and period totals reset.`
-                                  );
-                                }}
-                                className="px-3 py-1.5 text-[11px] font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-                              >
-                                Mark Paid
-                              </button>
+                                      return;
+                                    await markUserPaid(u.id);
+                                    setUserApprovalToast(
+                                      `${u.name} marked as paid — balance settled and period totals reset.`
+                                    );
+                                  }}
+                                  className="px-2.5 py-1.5 text-[11px] font-semibold bg-[#14532D] hover:bg-[#0f3d22] text-white rounded-md transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                >
+                                  Mark Paid
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         );
@@ -3612,6 +3668,133 @@ export default function AdminDashboardPage() {
             </div>
           )}
         </main>
+
+        {/* Withdrawal review dialog — amount & M-Pesa number large */}
+        {(() => {
+          const wth = withdrawals.find((w) => w.id === reviewWthId);
+          if (!wth) return null;
+          const act = (status: "Completed" | "On Hold" | "Failed") => {
+            processWithdrawal(
+              wth.id,
+              status,
+              reviewNotes.trim() || undefined
+            );
+            setReviewWthId(null);
+            setUserApprovalToast(
+              `${wth.reference} marked ${status.toLowerCase()} for ${wth.userName}.`
+            );
+          };
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+              onClick={() => setReviewWthId(null)}
+            >
+              <div
+                className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-md w-full overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Review Withdrawal — {wth.reference}
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Send the money manually via M-Pesa, then mark paid.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setReviewWthId(null)}
+                    className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    aria-label="Close"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="px-5 py-5 space-y-4">
+                  <div className="rounded-lg bg-[#F0FDF4] border border-emerald-200 p-4 text-center space-y-1">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
+                      Amount to Send
+                    </p>
+                    <p className="text-3xl font-bold text-[#14532D]">
+                      KSh {wth.amount.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      to M-Pesa
+                    </p>
+                    <p className="text-2xl font-mono font-bold text-slate-900 tracking-wide">
+                      {wth.mpesaNumber}
+                    </p>
+                  </div>
+
+                  <div className="text-xs space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">User</span>
+                      <span className="font-semibold text-slate-800">
+                        {wth.userName} ({wth.userEmail})
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Requested</span>
+                      <span className="text-slate-700">{wth.requestedAt}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">Status</span>
+                      <StatusBadge status={wth.status} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Notes / M-Pesa Receipt (optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={reviewNotes}
+                      onChange={(e) => setReviewNotes(e.target.value)}
+                      placeholder="e.g. M-Pesa code QGH7X2TP4A"
+                      className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#16A34A]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => act("Completed")}
+                      className="w-full py-2.5 px-4 bg-[#16A34A] hover:bg-[#15803d] text-white text-xs font-semibold rounded-md flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>I Sent the Money — Mark Paid</span>
+                    </button>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => act("On Hold")}
+                        className="py-2 px-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold rounded-md cursor-pointer"
+                      >
+                        Hold
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => act("Failed")}
+                        className="py-2 px-3 bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold rounded-md cursor-pointer"
+                      >
+                        Failed
+                      </button>
+                    </div>
+                    <Link
+                      href={`/admin/withdrawals/${wth.id}`}
+                      className="block text-center text-[11px] font-semibold text-slate-500 hover:text-[#16A34A]"
+                    >
+                      Open full earnings audit →
+                    </Link>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

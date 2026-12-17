@@ -38,6 +38,7 @@ import {
   grantTaskRewardToUserInFirestore,
   logoutFirebase,
   onAuthStateChanged,
+  queueMailToFirestore,
   reloadFirebaseUser,
   saveAdToFirestore,
   saveNotificationToFirestore,
@@ -50,6 +51,7 @@ import {
   sendVerificationEmail,
   updateUserInFirestore,
   verifyEmailWithActionCode,
+  WINGPOLL_DOMAIN,
 } from "@/lib/firebase";
 
 interface AppContextType {
@@ -127,6 +129,7 @@ interface AppContextType {
   ) => Promise<void>;
   confirmUserMpesa: (userId: string) => Promise<void>;
   markUserPaid: (userId: string) => Promise<void>;
+  sendWithdrawalInvite: (userId: string) => Promise<string | null>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
 }
 
@@ -1141,6 +1144,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const sendWithdrawalInvite = async (userId: string) => {
+    const target = allUsers.find((u) => u.id === userId);
+    if (!target?.email) return null;
+    const amount = Math.floor(target.availableBalance || 0);
+    const link = `${WINGPOLL_DOMAIN}/en-ke/dashboard/withdrawals${
+      amount >= 550 ? `?amount=${amount}` : ""
+    }`;
+    const inviteAt = new Date().toISOString();
+    await queueMailToFirestore({
+      to: target.email,
+      subject: "Your Wingpoll withdrawal is ready to request",
+      text:
+        `Hi ${target.name || "there"},\n\n` +
+        `You have KSh ${amount.toLocaleString()} available. ` +
+        `Tap the link to request your M-Pesa withdrawal:\n${link}\n\n` +
+        `Withdrawals are paid out twice monthly (1st–15th and ` +
+        `16th–end of month).`,
+      html:
+        `<p>Hi ${target.name || "there"},</p>` +
+        `<p>You have <strong>KSh ${amount.toLocaleString()}</strong> ` +
+        `available. Tap the button to request your M-Pesa ` +
+        `withdrawal:</p>` +
+        `<p><a href="${link}" style="display:inline-block;padding:12px 24px;` +
+        `background:#16a34a;color:#fff;text-decoration:none;` +
+        `border-radius:8px;font-weight:bold">Request Withdrawal</a></p>` +
+        `<p style="font-size:12px;color:#64748b">Withdrawals are paid ` +
+        `out twice monthly (1st–15th and 16th–end of month).</p>`,
+    });
+    const updates: Partial<UserProfile> = {
+      lastPayoutInviteAt: inviteAt,
+    };
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...updates } : u))
+    );
+    await updateUserInFirestore(userId, updates);
+    return link;
+  };
+
   const grantReferralBonusManual = async (referralId: string) => {
     const refRecord = referrals.find((r) => r.id === referralId);
     if (!refRecord || refRecord.rewardEarned > 0) return;
@@ -1256,6 +1297,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateUserDesktopRate,
         confirmUserMpesa,
         markUserPaid,
+        sendWithdrawalInvite,
         grantReferralBonusManual,
       }}
     >
