@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -12,8 +12,11 @@ import {
   CreditCard,
   Edit3,
   Eye,
+  Download,
   FileText,
+  FileUp,
   Film,
+  FolderOpen,
   History,
   LayoutDashboard,
   Loader2,
@@ -21,6 +24,7 @@ import {
   Mail,
   Megaphone,
   Menu,
+  Monitor,
   MonitorPlay,
   MonitorSmartphone,
   MoreVertical,
@@ -43,6 +47,9 @@ import {
   AdPosition,
   DesktopAdsConfig,
   DesktopAdPlacement,
+  SoftwareDownload,
+  SoftwareFileType,
+  SoftwarePlatform,
   Submission,
   SubmissionFormat,
   Task,
@@ -54,9 +61,12 @@ import {
 import { formatFileSize, uploadToCloudinary } from "@/lib/cloudinary";
 import {
   DEFAULT_DESKTOP_ADS_CONFIG,
+  deleteDownloadFromFirestore,
+  fetchAllDownloadsFromFirestore,
   fetchDesktopAdsConfig,
   getFirebaseAuthErrorMessage,
   saveDesktopAdsConfig,
+  saveDownloadToFirestore,
   WINGPOLL_DOMAIN,
 } from "@/lib/firebase";
 import { StatsCard } from "@/components/StatsCard";
@@ -73,6 +83,36 @@ const TIER_ONLINE_RATES: Record<string, number> = {
   Pro: 1.0,
 };
 
+const DOWNLOAD_PLATFORMS: SoftwarePlatform[] = [
+  "Windows",
+  "Android",
+  "macOS",
+  "Linux",
+  "Other",
+];
+
+const DOWNLOAD_ALLOWED_EXTENSIONS = [
+  "exe",
+  "apk",
+  "msi",
+  "dmg",
+  "zip",
+] as const;
+
+function detectDownloadFileType(fileName: string): SoftwareFileType {
+  const ext = fileName.split(".").pop()?.toLowerCase() ?? "";
+  if (
+    ext === "exe" ||
+    ext === "apk" ||
+    ext === "msi" ||
+    ext === "dmg" ||
+    ext === "zip"
+  ) {
+    return ext;
+  }
+  return "other";
+}
+
 type AdminSection =
   | "overview"
   | "manage_tasks"
@@ -83,6 +123,7 @@ type AdminSection =
   | "payouts"
   | "desktop_sessions"
   | "desktop_ads"
+  | "file_manager"
   | "referrals"
   | "withdrawals"
   | "transactions"
@@ -104,6 +145,7 @@ const ADMIN_NAV: {
   { id: "payouts", label: "Pay Users", icon: Wallet },
   { id: "desktop_sessions", label: "Desktop Sessions", icon: MonitorSmartphone },
   { id: "desktop_ads", label: "Desktop Ads", icon: MonitorPlay },
+  { id: "file_manager", label: "File Manager", icon: FolderOpen },
   { id: "referrals", label: "Referral Management", icon: UserCheck },
   { id: "withdrawals", label: "Withdrawal Requests", icon: CreditCard },
   { id: "transactions", label: "Transactions", icon: History },
@@ -171,6 +213,18 @@ export default function AdminDashboardPage() {
   const [adsConfigLoaded, setAdsConfigLoaded] = useState(false);
   const [adsConfigSaving, setAdsConfigSaving] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [fileDownloads, setFileDownloads] = useState<SoftwareDownload[]>([]);
+  const [filesLoading, setFilesLoading] = useState(false);
+  const [filesLoaded, setFilesLoaded] = useState(false);
+  const [fileUploading, setFileUploading] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [fileSuccess, setFileSuccess] = useState<string | null>(null);
+  const [dlName, setDlName] = useState("");
+  const [dlDescription, setDlDescription] = useState("");
+  const [dlVersion, setDlVersion] = useState("");
+  const [dlPlatform, setDlPlatform] = useState<SoftwarePlatform>("Windows");
+  const [dlFile, setDlFile] = useState<File | null>(null);
+  const dlFileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -190,6 +244,116 @@ export default function AdminDashboardPage() {
       });
     }
   }, [activeTab, adsConfigLoaded]);
+
+  useEffect(() => {
+    if (activeTab === "file_manager" && !filesLoaded) {
+      setFilesLoading(true);
+      fetchAllDownloadsFromFirestore()
+        .then((items) =>
+          setFileDownloads(
+            items.sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))
+          )
+        )
+        .finally(() => {
+          setFilesLoading(false);
+          setFilesLoaded(true);
+        });
+    }
+  }, [activeTab, filesLoaded]);
+
+  const resetDownloadForm = () => {
+    setDlName("");
+    setDlDescription("");
+    setDlVersion("");
+    setDlPlatform("Windows");
+    setDlFile(null);
+    setFileError(null);
+    if (dlFileInputRef.current) dlFileInputRef.current.value = "";
+  };
+
+  const handleDlFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const selected = e.target.files?.[0] ?? null;
+    setFileError(null);
+    if (!selected) {
+      setDlFile(null);
+      return;
+    }
+    const ext = selected.name.split(".").pop()?.toLowerCase() ?? "";
+    if (
+      !DOWNLOAD_ALLOWED_EXTENSIONS.includes(
+        ext as (typeof DOWNLOAD_ALLOWED_EXTENSIONS)[number]
+      )
+    ) {
+      setFileError("Only .exe, .apk, .msi, .dmg, and .zip files are allowed.");
+      setDlFile(null);
+      e.target.value = "";
+      return;
+    }
+    setDlFile(selected);
+  };
+
+  const handleDlSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFileError(null);
+    setFileSuccess(null);
+    if (!dlName.trim()) {
+      setFileError("Please enter a software name.");
+      return;
+    }
+    if (!dlFile) {
+      setFileError("Please choose a .exe or .apk file to upload.");
+      return;
+    }
+    setFileUploading(true);
+    try {
+      const result = await uploadToCloudinary(dlFile, "wingpoll_downloads");
+      const item: SoftwareDownload = {
+        id: `dl-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`,
+        name: dlName.trim(),
+        description: dlDescription.trim(),
+        version: dlVersion.trim() || undefined,
+        platform: dlPlatform,
+        fileType: detectDownloadFileType(
+          result.originalFilename || dlFile.name
+        ),
+        fileName: result.originalFilename || dlFile.name,
+        fileSize: formatFileSize(result.bytes || dlFile.size),
+        fileBytes: result.bytes || dlFile.size,
+        fileUrl: result.secureUrl,
+        cloudinaryPublicId: result.publicId,
+        active: true,
+        downloads: 0,
+        uploadedAt: new Date().toISOString(),
+        uploadedBy: user.email || user.name,
+      };
+      await saveDownloadToFirestore(item);
+      setFileDownloads((prev) => [item, ...prev]);
+      setFileSuccess(`"${item.name}" published to the downloads page.`);
+      resetDownloadForm();
+    } catch (err) {
+      setFileError(
+        err instanceof Error ? err.message : "Upload failed. Please try again."
+      );
+    } finally {
+      setFileUploading(false);
+    }
+  };
+
+  const handleDlToggleActive = async (item: SoftwareDownload) => {
+    const updated = { ...item, active: !item.active };
+    setFileDownloads((prev) =>
+      prev.map((d) => (d.id === item.id ? updated : d))
+    );
+    await saveDownloadToFirestore(updated);
+  };
+
+  const handleDlDelete = async (item: SoftwareDownload) => {
+    if (!window.confirm(`Delete "${item.name}"? This cannot be undone.`)) {
+      return;
+    }
+    setFileDownloads((prev) => prev.filter((d) => d.id !== item.id));
+    await deleteDownloadFromFirestore(item.id);
+  };
 
   // Create / Edit Task State
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
@@ -2595,6 +2759,254 @@ export default function AdminDashboardPage() {
           )}
 
           {/* 5B. CREATE ADMIN USER PAGE */}
+          {activeTab === "file_manager" && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  File Manager
+                </h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Upload .exe and .apk installers to Cloudinary — they appear
+                  on the public{" "}
+                  <a
+                    href={`${WINGPOLL_DOMAIN}/en-ke/downloads`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="font-semibold text-[#16A34A] hover:underline"
+                  >
+                    downloads page
+                  </a>
+                  .
+                </p>
+              </div>
+
+              {/* Upload form */}
+              <form
+                onSubmit={handleDlSubmit}
+                className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
+              >
+                <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <FileUp className="w-4 h-4 text-[#16A34A]" />
+                  Upload New Software
+                </h3>
+
+                {fileError && (
+                  <div className="p-3 rounded-md bg-red-50 border border-red-200 text-xs text-red-700">
+                    {fileError}
+                  </div>
+                )}
+                {fileSuccess && (
+                  <div className="p-3 rounded-md bg-[#F0FDF4] border border-emerald-200 text-xs text-[#14532D]">
+                    {fileSuccess}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Software Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={dlName}
+                      onChange={(e) => setDlName(e.target.value)}
+                      placeholder="e.g. WingPoll Desktop for Windows"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#16A34A]/30 focus:border-[#16A34A]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Version
+                    </label>
+                    <input
+                      type="text"
+                      value={dlVersion}
+                      onChange={(e) => setDlVersion(e.target.value)}
+                      placeholder="e.g. 1.0.0"
+                      className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#16A34A]/30 focus:border-[#16A34A]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Platform
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {DOWNLOAD_PLATFORMS.map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => setDlPlatform(p)}
+                        className={`px-3 py-1.5 rounded-md text-xs font-semibold border transition-colors cursor-pointer ${
+                          dlPlatform === p
+                            ? "bg-[#16A34A] border-[#16A34A] text-white"
+                            : "bg-white border-slate-300 text-slate-600 hover:border-[#16A34A] hover:text-[#16A34A]"
+                        }`}
+                      >
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Description
+                  </label>
+                  <textarea
+                    value={dlDescription}
+                    onChange={(e) => setDlDescription(e.target.value)}
+                    rows={2}
+                    placeholder="Short description shown on the downloads page..."
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-[#16A34A]/30 focus:border-[#16A34A]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    Installer File (.exe / .apk) *
+                  </label>
+                  <input
+                    ref={dlFileInputRef}
+                    type="file"
+                    accept=".exe,.apk,.msi,.dmg,.zip"
+                    onChange={handleDlFileChange}
+                    className="w-full text-xs text-slate-600 file:mr-3 file:px-3 file:py-1.5 file:rounded-md file:border-0 file:bg-[#F0FDF4] file:text-[#14532D] file:text-xs file:font-semibold hover:file:bg-emerald-100 cursor-pointer"
+                  />
+                  {dlFile && (
+                    <p className="mt-1.5 text-[11px] text-slate-500">
+                      Selected: {dlFile.name} (
+                      {formatFileSize(dlFile.size)})
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={fileUploading}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white bg-[#16A34A] hover:bg-[#15803d] rounded-md disabled:opacity-60 cursor-pointer"
+                  >
+                    {fileUploading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Uploading &amp; Publishing...</span>
+                      </>
+                    ) : (
+                      <>
+                        <FileUp className="w-4 h-4" />
+                        <span>Publish Download</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+
+              {/* Published files */}
+              <div className="bg-white border border-slate-200 rounded-xl shadow-[0_1px_2px_rgba(0,0,0,0.03)] overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Published Files ({fileDownloads.length})
+                  </h3>
+                  <a
+                    href={`${WINGPOLL_DOMAIN}/en-ke/downloads`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#16A34A] hover:underline"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    View public page
+                  </a>
+                </div>
+
+                {filesLoading ? (
+                  <div className="p-8 flex items-center justify-center text-slate-400">
+                    <Loader2 className="w-4 h-4 animate-spin mr-2" />
+                    <span className="text-xs">Loading...</span>
+                  </div>
+                ) : fileDownloads.length === 0 ? (
+                  <p className="p-8 text-center text-xs text-slate-500">
+                    No files uploaded yet. Use the form above to publish the
+                    first download.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {fileDownloads.map((item) => (
+                      <li
+                        key={item.id}
+                        className="px-5 py-4 flex flex-col sm:flex-row sm:items-center gap-3"
+                      >
+                        <div className="w-10 h-10 rounded-md bg-[#F0FDF4] border border-emerald-200 text-[#16A34A] flex items-center justify-center shrink-0">
+                          {item.platform === "Android" ? (
+                            <Smartphone className="w-5 h-5" />
+                          ) : (
+                            <Monitor className="w-5 h-5" />
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-bold text-slate-900 truncate">
+                              {item.name}
+                            </span>
+                            {item.version && (
+                              <span className="text-[10px] font-semibold text-slate-400">
+                                v{item.version}
+                              </span>
+                            )}
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                item.active
+                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                                  : "bg-slate-100 text-slate-500 border border-slate-200"
+                              }`}
+                            >
+                              {item.active ? "Live" : "Hidden"}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {item.fileName} • {item.fileSize} •{" "}
+                            {item.downloads} downloads • {item.platform}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={item.fileUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="p-2 rounded-md text-slate-500 hover:text-[#16A34A] hover:bg-[#F0FDF4]"
+                            title="Open file URL"
+                          >
+                            <Download className="w-4 h-4" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => handleDlToggleActive(item)}
+                            className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold border cursor-pointer ${
+                              item.active
+                                ? "border-amber-300 text-amber-700 bg-amber-50 hover:bg-amber-100"
+                                : "border-emerald-300 text-emerald-700 bg-emerald-50 hover:bg-emerald-100"
+                            }`}
+                          >
+                            {item.active ? "Hide" : "Publish"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDlDelete(item)}
+                            className="p-2 rounded-md text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            title="Delete"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
           {activeTab === "create_user" && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">

@@ -33,6 +33,7 @@ import {
   DesktopSession,
   NotificationItem,
   ReferralRecord,
+  SoftwareDownload,
   Submission,
   Task,
   Transaction,
@@ -1198,3 +1199,39 @@ export {
   updateDoc,
 };
 export type { FirebaseUser };
+
+/**
+ * Software Downloads collection helpers — shared with the public
+ * wingpoll.co.ke /downloads page (same Firestore project).
+ */
+export async function saveDownloadToFirestore(item: SoftwareDownload) {
+  try {
+    const cleanItem = JSON.parse(JSON.stringify(item));
+    await setDoc(doc(db, "downloads", item.id), cleanItem, { merge: true });
+  } catch (err) {
+    console.warn("Firestore saveDownloadToFirestore warning:", err);
+  }
+}
+
+export async function fetchAllDownloadsFromFirestore(): Promise<
+  SoftwareDownload[]
+> {
+  try {
+    const snap = await getDocs(collection(db, "downloads"));
+    const list: SoftwareDownload[] = [];
+    snap.forEach((docSnap) => {
+      list.push(docSnap.data() as SoftwareDownload);
+    });
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteDownloadFromFirestore(downloadId: string) {
+  try {
+    await deleteDoc(doc(db, "downloads", downloadId));
+  } catch {
+    // Ignore
+  }
+}
