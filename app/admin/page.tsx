@@ -3876,6 +3876,13 @@ export default function AdminDashboardPage() {
                         <option value="homepage_bottom_banner">
                           Landing Page Bottom Banner (homepage_bottom_banner)
                         </option>
+                        <option value="recording_program_top">
+                          Recording Program Top Banner (recording_program_top)
+                        </option>
+                        <option value="recording_program_bottom">
+                          Recording Program Bottom Banner
+                          (recording_program_bottom)
+                        </option>
                       </select>
                     </div>
 

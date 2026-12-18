@@ -154,7 +154,9 @@ export type AdPosition =
   | "task_details_sidebar"
   | "task_details_video"
   | "task_instructions_below"
-  | "dashboard_section";
+  | "dashboard_section"
+  | "recording_program_top"
+  | "recording_program_bottom";
 
 export type AdFormat = "banner" | "video";
 
