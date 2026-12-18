@@ -14,7 +14,8 @@ export interface CloudinaryUploadResult {
  */
 export async function uploadToCloudinary(
   file: File,
-  folder = "wingpoll_tasks"
+  folder = "wingpoll_tasks",
+  onProgress?: (percent: number) => void
 ): Promise<CloudinaryUploadResult> {
   // 1. Request a signed upload token from our Next.js API route
   const signRes = await fetch("/api/cloudinary/sign", {
@@ -37,31 +38,53 @@ export async function uploadToCloudinary(
   formData.append("signature", signature);
   formData.append("folder", folder);
 
-  const uploadRes = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`,
-    {
-      method: "POST",
-      body: formData,
-    }
-  );
-
-  const data = await uploadRes.json();
-
-  if (!uploadRes.ok || data.error) {
-    throw new Error(
-      data?.error?.message || "Failed to upload file to Cloudinary."
+  // XHR is used instead of fetch so upload progress events are available
+  return await new Promise<CloudinaryUploadResult>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open(
+      "POST",
+      `https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`
     );
-  }
 
-  return {
-    secureUrl: data.secure_url,
-    publicId: data.public_id,
-    resourceType: data.resource_type,
-    format: data.format,
-    bytes: data.bytes,
-    originalFilename: data.original_filename || file.name,
-    duration: data.duration,
-  };
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && onProgress) {
+        onProgress(Math.round((event.loaded / event.total) * 100));
+      }
+    };
+
+    xhr.onload = () => {
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = JSON.parse(xhr.responseText);
+      } catch {
+        // fall through to generic error below
+      }
+      const errorMessage =
+        (data?.error as { message?: string } | undefined)?.message;
+      if (xhr.status >= 200 && xhr.status < 300 && data && !data.error) {
+        resolve({
+          secureUrl: String(data.secure_url),
+          publicId: String(data.public_id),
+          resourceType: String(data.resource_type),
+          format: data.format as string | undefined,
+          bytes: Number(data.bytes) || file.size,
+          originalFilename:
+            (data.original_filename as string | undefined) || file.name,
+          duration: data.duration as number | undefined,
+        });
+      } else {
+        reject(
+          new Error(errorMessage || "Failed to upload file to Cloudinary.")
+        );
+      }
+    };
+
+    xhr.onerror = () =>
+      reject(new Error("Network error during Cloudinary upload."));
+    xhr.onabort = () => reject(new Error("Upload aborted."));
+
+    xhr.send(formData);
+  });
 }
 
 /**

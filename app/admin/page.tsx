@@ -217,6 +217,9 @@ export default function AdminDashboardPage() {
   const [filesLoading, setFilesLoading] = useState(false);
   const [filesLoaded, setFilesLoaded] = useState(false);
   const [fileUploading, setFileUploading] = useState(false);
+  const [fileUploadProgress, setFileUploadProgress] = useState<number | null>(
+    null
+  );
   const [fileError, setFileError] = useState<string | null>(null);
   const [fileSuccess, setFileSuccess] = useState<string | null>(null);
   const [dlName, setDlName] = useState("");
@@ -305,8 +308,13 @@ export default function AdminDashboardPage() {
       return;
     }
     setFileUploading(true);
+    setFileUploadProgress(0);
     try {
-      const result = await uploadToCloudinary(dlFile, "wingpoll_downloads");
+      const result = await uploadToCloudinary(
+        dlFile,
+        "wingpoll_downloads",
+        setFileUploadProgress
+      );
       const item: SoftwareDownload = {
         id: `dl-${Date.now().toString(36)}-${Math.floor(Math.random() * 999)}`,
         name: dlName.trim(),
@@ -336,6 +344,7 @@ export default function AdminDashboardPage() {
       );
     } finally {
       setFileUploading(false);
+      setFileUploadProgress(null);
     }
   };
 
@@ -2882,6 +2891,27 @@ export default function AdminDashboardPage() {
                   )}
                 </div>
 
+                {fileUploading && fileUploadProgress !== null && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold">
+                      <span className="text-slate-600">
+                        {fileUploadProgress >= 100
+                          ? "Upload complete — publishing to downloads page..."
+                          : "Uploading to Cloudinary..."}
+                      </span>
+                      <span className="text-[#14532D] tabular-nums">
+                        {fileUploadProgress}%
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-100 border border-slate-200 overflow-hidden">
+                      <div
+                        className="h-full bg-[#16A34A] transition-all duration-200"
+                        style={{ width: `${fileUploadProgress}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="flex justify-end">
                   <button
                     type="submit"
@@ -2891,7 +2921,12 @@ export default function AdminDashboardPage() {
                     {fileUploading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Uploading &amp; Publishing...</span>
+                        <span>
+                          {fileUploadProgress !== null &&
+                          fileUploadProgress < 100
+                            ? `Uploading... ${fileUploadProgress}%`
+                            : "Publishing..."}
+                        </span>
                       </>
                     ) : (
                       <>
