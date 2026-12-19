@@ -757,6 +757,42 @@ export default function AdminDashboardPage() {
     setAdDesc("");
   };
 
+  const downloadUserEmailsCsv = () => {
+    const seen = new Set<string>();
+    const emails: string[] = [];
+    allUsers.forEach((u) => {
+      const email = (u.email || "").trim();
+      if (!email) return;
+      const key = email.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      emails.push(email);
+    });
+    emails.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+
+    if (emails.length === 0) {
+      setUserApprovalToast("No user emails found to download.");
+      return;
+    }
+
+    const blob = new Blob([emails.join("\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `wingpoll-user-emails-${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setUserApprovalToast(
+      `Downloaded ${emails.length} user email${emails.length === 1 ? "" : "s"} as CSV.`
+    );
+  };
+
   // 1. Wait while Firebase Auth & Firestore User Role are loading
   if (authLoading) {
     return (
@@ -1820,17 +1856,27 @@ export default function AdminDashboardPage() {
                     ), their randomly assigned agents, and admin roles.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminFormStatus(null);
-                    setActiveTab("create_user");
-                  }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#16A34A] text-white rounded-md hover:bg-[#15803d] cursor-pointer self-start"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  <span>Create Admin User</span>
-                </button>
+                <div className="flex flex-col sm:flex-row gap-2 self-start">
+                  <button
+                    type="button"
+                    onClick={downloadUserEmailsCsv}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-white border border-slate-200 text-slate-700 rounded-md hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Emails CSV</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdminFormStatus(null);
+                      setActiveTab("create_user");
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#16A34A] text-white rounded-md hover:bg-[#15803d] cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>Create Admin User</span>
+                  </button>
+                </div>
               </div>
 
               {userApprovalToast && (
