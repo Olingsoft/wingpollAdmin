@@ -26,6 +26,7 @@ import {
   collection,
   query,
   where,
+  writeBatch,
 } from "firebase/firestore";
 import {
   Advertisement,
@@ -56,6 +57,15 @@ export const BOOTSTRAP_ADMIN_EMAILS = (
   .split(",")
   .map((e) => e.trim().toLowerCase())
   .filter(Boolean);
+
+// Outgoing mail identity used by the Firestore `mail` queue.
+// The Trigger Email extension must be configured with matching SMTP credentials
+// (e.g. Yahoo SMTP + app password) for these messages to actually send.
+export const WINGPOLL_EMAIL_FROM_ADDRESS =
+  process.env.NEXT_PUBLIC_EMAIL_FROM_ADDRESS || "wingpoll.info@yahoo.com";
+export const WINGPOLL_EMAIL_FROM =
+  process.env.NEXT_PUBLIC_EMAIL_FROM ||
+  `WingPoll <${WINGPOLL_EMAIL_FROM_ADDRESS}>`;
 
 // Your web app's Firebase configuration loaded from .env
 const firebaseConfig = {
@@ -599,29 +609,57 @@ export async function saveTransactionToFirestore(txn: Transaction) {
   }
 }
 
+export interface OutgoingMail {
+  to: string;
+  subject: string;
+  html: string;
+  text?: string;
+  from?: string;
+  replyTo?: string;
+}
+
+function buildMailDocument(mail: OutgoingMail) {
+  return {
+    to: mail.to,
+    from: mail.from ?? WINGPOLL_EMAIL_FROM,
+    replyTo: mail.replyTo ?? WINGPOLL_EMAIL_FROM_ADDRESS,
+    message: {
+      subject: mail.subject,
+      html: mail.html,
+      ...(mail.text ? { text: mail.text } : {}),
+    },
+  };
+}
+
 /**
  * Queue a transactional email via the Firestore `mail` collection.
  * Requires the "Trigger Email" Firebase extension (or equivalent
  * mail-handler) — the doc sits harmlessly if it isn't installed.
  */
-export async function queueMailToFirestore(mail: {
-  to: string;
-  subject: string;
-  html: string;
-  text?: string;
-}) {
+export async function queueMailToFirestore(mail: OutgoingMail) {
   try {
     const ref = doc(collection(db, "mail"));
-    await setDoc(ref, {
-      to: mail.to,
-      message: {
-        subject: mail.subject,
-        html: mail.html,
-        ...(mail.text ? { text: mail.text } : {}),
-      },
-    });
+    await setDoc(ref, buildMailDocument(mail));
   } catch (err) {
     console.warn("Firestore queueMailToFirestore warning:", err);
+  }
+}
+
+/**
+ * Queue many emails at once using Firestore write batches.
+ * Used by the admin Email tab for all-user / selected-user campaigns.
+ */
+export async function queueMailBatchToFirestore(mails: OutgoingMail[]) {
+  if (mails.length === 0) return;
+
+  const BATCH_SIZE = 400;
+  for (let i = 0; i < mails.length; i += BATCH_SIZE) {
+    const batch = writeBatch(db);
+    const mailCollection = collection(db, "mail");
+    mails.slice(i, i + BATCH_SIZE).forEach((mail) => {
+      batch.set(doc(mailCollection), buildMailDocument(mail));
+    });
+    await batch.commit();
   }
 }
 
@@ -838,7 +876,7 @@ export async function grantReferralRewardInFirestore(
       : {};
 
     const allReferrals = await fetchAllReferralsFromFirestore();
-    let refRecord = allReferrals.find(
+    const refRecord = allReferrals.find(
       (r) =>
         r.referredUserId === referredUserId ||
         (referredData.email &&

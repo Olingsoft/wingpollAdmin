@@ -75,6 +75,7 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { AdvertisementBanner } from "@/components/AdvertisementBanner";
 import { TransactionTable } from "@/components/TransactionTable";
 import { EarningsChart } from "@/components/EarningsChart";
+import { AdminEmailTab } from "@/components/AdminEmailTab";
 
 // Suggested desktop online-presence rates (USD/hour) per rate tier.
 const TIER_ONLINE_RATES: Record<string, number> = {
@@ -120,6 +121,7 @@ type AdminSection =
   | "create_task"
   | "submissions"
   | "users"
+  | "email"
   | "create_user"
   | "payouts"
   | "desktop_sessions"
@@ -142,6 +144,7 @@ const ADMIN_NAV: {
   { id: "create_task", label: "Create Task", icon: PlusCircle },
   { id: "submissions", label: "Task Submissions", icon: ClipboardCheck },
   { id: "users", label: "Manage Users", icon: Users },
+  { id: "email", label: "Email Users", icon: Mail },
   { id: "create_user", label: "Create Admin User", icon: UserPlus },
   { id: "payouts", label: "Pay Users", icon: Wallet },
   { id: "desktop_sessions", label: "Desktop Sessions", icon: MonitorSmartphone },
@@ -2365,6 +2368,9 @@ export default function AdminDashboardPage() {
               })()}
             </div>
           )}
+
+          {/* EMAIL USERS */}
+          {activeTab === "email" && <AdminEmailTab users={allUsers} />}
 
           {/* 5A. DESKTOP SESSIONS */}
           {activeTab === "desktop_sessions" && (
