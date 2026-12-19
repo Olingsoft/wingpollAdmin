@@ -63,6 +63,7 @@ import {
   DEFAULT_DESKTOP_ADS_CONFIG,
   deleteDownloadFromFirestore,
   fetchAllDownloadsFromFirestore,
+  fetchAllUsersFromFirestore,
   fetchDesktopAdsConfig,
   getFirebaseAuthErrorMessage,
   saveDesktopAdsConfig,
@@ -206,6 +207,43 @@ export default function AdminDashboardPage() {
   const [reviewWthId, setReviewWthId] = useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = useState("");
   const [inviteUser, setInviteUser] = useState<UserProfile | null>(null);
+  const [earningsUser, setEarningsUser] = useState<UserProfile | null>(null);
+  const [onlineDesktopUsers, setOnlineDesktopUsers] = useState<UserProfile[]>(
+    []
+  );
+
+  // Poll for desktop-online users while the Desktop Sessions tab is open.
+  // The desktop app heartbeats users/{uid}.desktopLastSeen every ~2 min.
+  useEffect(() => {
+    if (activeTab !== "desktop_sessions") return;
+    let cancelled = false;
+    const ONLINE_WINDOW_MS = 5 * 60 * 1000;
+    const load = () => {
+      fetchAllUsersFromFirestore().then((users) => {
+        if (cancelled) return;
+        const now = Date.now();
+        setOnlineDesktopUsers(
+          users
+            .filter((u) => {
+              if (!u.desktopLastSeen) return false;
+              const seen = new Date(u.desktopLastSeen).getTime();
+              return !Number.isNaN(seen) && now - seen < ONLINE_WINDOW_MS;
+            })
+            .sort(
+              (a, b) =>
+                new Date(b.desktopLastSeen!).getTime() -
+                new Date(a.desktopLastSeen!).getTime()
+            )
+        );
+      });
+    };
+    load();
+    const interval = setInterval(load, 60_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [activeTab]);
   const [inviteSubject, setInviteSubject] = useState("");
   const [inviteBody, setInviteBody] = useState("");
   const [desktopAdsDraft, setDesktopAdsDraft] =
@@ -2027,6 +2065,18 @@ export default function AdminDashboardPage() {
                       </div>
 
                       <div className="p-3 space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOpenUserMenuId(null);
+                            setEarningsUser(selectedActionUser);
+                          }}
+                          className="w-full text-left px-3.5 py-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors cursor-pointer flex items-center gap-2"
+                        >
+                          <BarChart3 className="w-3.5 h-3.5 text-[#16A34A]" />
+                          View Earnings Breakdown
+                        </button>
+
                         {selectedActionUser.role !== "admin" &&
                           (selectedActionUser.role === "agent-admin" ? (
                             <button
@@ -2339,29 +2389,97 @@ export default function AdminDashboardPage() {
                 const earners = new Set(
                   desktopSessions.map((s) => s.userId).filter(Boolean)
                 ).size;
+                const now = Date.now();
                 return (
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                    <StatsCard
-                      title="Total Sessions"
-                      value={String(desktopSessions.length)}
-                      icon={<MonitorSmartphone className="w-5 h-5" />}
-                    />
-                    <StatsCard
-                      title="Completed"
-                      value={String(completed.length)}
-                      icon={<CheckCircle2 className="w-5 h-5" />}
-                    />
-                    <StatsCard
-                      title="Desktop Payouts"
-                      value={`KSh ${totalEarned.toLocaleString()}`}
-                      icon={<Wallet className="w-5 h-5" />}
-                    />
-                    <StatsCard
-                      title="Active Earners"
-                      value={String(earners)}
-                      icon={<Users className="w-5 h-5" />}
-                    />
-                  </div>
+                  <>
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                      <StatsCard
+                        title="Total Sessions"
+                        value={String(desktopSessions.length)}
+                        icon={<MonitorSmartphone className="w-5 h-5" />}
+                      />
+                      <StatsCard
+                        title="Completed"
+                        value={String(completed.length)}
+                        icon={<CheckCircle2 className="w-5 h-5" />}
+                      />
+                      <StatsCard
+                        title="Desktop Payouts"
+                        value={`KSh ${totalEarned.toLocaleString()}`}
+                        icon={<Wallet className="w-5 h-5" />}
+                      />
+                      <StatsCard
+                        title="Active Earners"
+                        value={String(earners)}
+                        icon={<Users className="w-5 h-5" />}
+                      />
+                    </div>
+
+                    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                      <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="relative flex h-2.5 w-2.5">
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                          </span>
+                          <h3 className="text-sm font-bold text-slate-900">
+                            Online Now — Desktop App (
+                            {onlineDesktopUsers.length})
+                          </h3>
+                        </div>
+                        <span className="text-[10px] text-slate-400">
+                          Updates every ~2 min · online = seen in last 5 min
+                        </span>
+                      </div>
+                      {onlineDesktopUsers.length === 0 ? (
+                        <p className="px-4 py-6 text-center text-xs text-slate-400">
+                          No desktop users online right now. Users appear here
+                          while the Wingpoll desktop app is running.
+                        </p>
+                      ) : (
+                        <ul className="divide-y divide-slate-100">
+                          {onlineDesktopUsers.map((u) => {
+                            const seen = u.desktopLastSeen
+                              ? new Date(u.desktopLastSeen).getTime()
+                              : 0;
+                            const minsAgo = Math.max(
+                              0,
+                              Math.floor((now - seen) / 60000)
+                            );
+                            return (
+                              <li
+                                key={u.id}
+                                className="flex items-center justify-between gap-3 px-4 py-2.5"
+                              >
+                                <div className="min-w-0">
+                                  <p className="text-xs font-semibold text-slate-900 truncate">
+                                    {u.name}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 truncate">
+                                    {u.email}
+                                    {u.desktopVersion &&
+                                      ` · v${u.desktopVersion}`}
+                                  </p>
+                                </div>
+                                <div className="text-right shrink-0">
+                                  <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wide text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                    Online
+                                  </span>
+                                  <p className="text-[10px] text-slate-400 mt-1">
+                                    seen {minsAgo === 0 ? "just now" : `${minsAgo}m ago`}
+                                    {u.onlineSeconds
+                                      ? ` · ${(u.onlineSeconds / 3600).toFixed(1)}h online`
+                                      : ""}
+                                  </p>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  </>
                 );
               })()}
 
@@ -4325,6 +4443,118 @@ export default function AdminDashboardPage() {
             </div>
           </div>
         )}
+
+        {/* Per-user earnings breakdown modal */}
+        {earningsUser &&
+          (() => {
+            const userTxns = transactions.filter(
+              (t) => t.userId === earningsUser.id
+            );
+            const byType = new Map<string, number>();
+            userTxns.forEach((t) => {
+              byType.set(t.type, (byType.get(t.type) ?? 0) + t.amount);
+            });
+            const typeRows = Array.from(byType.entries()).sort(
+              (a, b) => b[1] - a[1]
+            );
+            const ledgerNet = userTxns.reduce((s, t) => s + t.amount, 0);
+            return (
+              <div
+                className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+                onClick={() => setEarningsUser(null)}
+              >
+                <div
+                  className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-2xl w-full max-h-[85vh] overflow-y-auto"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3 sticky top-0 bg-white">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900 truncate">
+                        Earnings Breakdown — {earningsUser.name}
+                      </h3>
+                      <p className="text-xs text-slate-500 truncate">
+                        {earningsUser.email}
+                      </p>
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-[#F0FDF4] border border-emerald-200 text-[#14532D]">
+                          Available: KSh{" "}
+                          {(earningsUser.availableBalance || 0).toLocaleString()}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-700">
+                          Total Earned: KSh{" "}
+                          {(earningsUser.totalEarnings || 0).toLocaleString()}
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold bg-sky-50 border border-sky-200 text-sky-800">
+                          Ledger Net: {ledgerNet >= 0 ? "+" : "-"}KSh{" "}
+                          {Math.abs(ledgerNet).toLocaleString()}
+                        </span>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEarningsUser(null)}
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                      aria-label="Close"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="px-5 py-4 space-y-4">
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Earnings by Source
+                      </h4>
+                      {typeRows.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          No ledger entries recorded for this user yet.
+                        </p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {typeRows.map(([type, total]) => (
+                            <div
+                              key={type}
+                              className="flex items-center justify-between px-3 py-2 rounded-md bg-slate-50 border border-slate-200"
+                            >
+                              <span className="text-xs font-medium text-slate-600">
+                                {type}
+                              </span>
+                              <span
+                                className={`text-xs font-bold tabular-nums ${
+                                  total >= 0
+                                    ? "text-[#16A34A]"
+                                    : "text-red-600"
+                                }`}
+                              >
+                                {total >= 0 ? "+" : "-"}KSh{" "}
+                                {Math.abs(total).toLocaleString()}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Recent Ledger Entries ({userTxns.length})
+                      </h4>
+                      {userTxns.length === 0 ? (
+                        <p className="text-xs text-slate-400">
+                          This user has no transactions in the ledger.
+                        </p>
+                      ) : (
+                        <TransactionTable
+                          transactions={userTxns}
+                          limit={15}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
       </div>
     </div>
   );
