@@ -182,12 +182,16 @@ export function AdminEmailTab({ users }: AdminEmailTabProps) {
       setBody("");
       setSelectedIds(new Set());
     } catch (err) {
+      const rawMessage = err instanceof Error ? err.message : "";
+      const isPermissionError = rawMessage.includes(
+        "Missing or insufficient permissions"
+      );
       setResult({
         type: "error",
-        message:
-          err instanceof Error
-            ? err.message
-            : "Failed to queue emails. Check Firestore rules and the Trigger Email extension.",
+        message: isPermissionError
+          ? "Firestore denied access to the mail collection. Allow admin users to create documents in `mail` in Firestore security rules."
+          : rawMessage ||
+            "Failed to queue emails. Check Firestore rules and the Trigger Email extension.",
       });
     } finally {
       setSending(false);
