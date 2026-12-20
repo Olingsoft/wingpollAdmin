@@ -849,6 +849,63 @@ export default function AdminDashboardPage() {
     );
   }
 
+  // 3. Check admin role — signed-in users without an admin role must not
+  // see the console (review/submission pages enforce this too)
+  const hasAdminAccess =
+    user.role === "admin" || user.role === "agent-admin";
+  if (!hasAdminAccess) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-md w-full text-center space-y-4 shadow-xs">
+          <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+            <ShieldCheck className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-slate-900">
+              Admin Access Required
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              You are signed in as{" "}
+              <strong className="text-slate-800">
+                {user.email || firebaseUser.email}
+              </strong>{" "}
+              with role{" "}
+              <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+                {user.role || "user"}
+              </span>
+              . Only accounts with the{" "}
+              <code className="font-mono text-[#14532D] font-semibold">
+                admin
+              </code>{" "}
+              or{" "}
+              <code className="font-mono text-[#14532D] font-semibold">
+                agent-admin
+              </code>{" "}
+              role can use this console.
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                await logoutUser();
+              }}
+              className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803d] rounded-md transition-colors cursor-pointer"
+            >
+              Switch Account
+            </button>
+            <Link
+              href="/"
+              className="w-full sm:w-auto px-5 py-2.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md transition-colors"
+            >
+              Back to Login
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-[#F8FAFC]">
       {/* Mobile Sidebar Backdrop */}

@@ -37,6 +37,7 @@ function AdminSubmissionReviewContent() {
     tasks,
     submissions,
     reviewSubmission,
+    logoutUser,
   } = useApp();
 
   const submission = submissions.find((s) => s.id === params.id);
@@ -85,24 +86,56 @@ function AdminSubmissionReviewContent() {
 
   // 2. Check if logged in and role is admin or agent-admin
   if (!firebaseUser || !canReviewSubmissions) {
+    const wrongRole = Boolean(firebaseUser) && !canReviewSubmissions;
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
         <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-md w-full text-center space-y-4 shadow-xs">
           <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
             <ShieldAlert className="w-6 h-6" />
           </div>
-          <h1 className="text-lg font-bold text-slate-900">
-            Admin Access Required
-          </h1>
-          <p className="text-xs text-slate-600">
-            Only administrators can review earner task submissions.
-          </p>
-          <Link
-            href="/login"
-            className="inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] rounded-md hover:bg-[#15803d]"
-          >
-            Sign In as Admin
-          </Link>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-bold text-slate-900">
+              Admin Access Required
+            </h1>
+            <p className="text-xs text-slate-500 leading-relaxed">
+              {wrongRole ? (
+                <>
+                  You are signed in as{" "}
+                  <strong className="text-slate-800">
+                    {user.email || firebaseUser?.email}
+                  </strong>{" "}
+                  with role{" "}
+                  <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+                    {user.role || "user"}
+                  </span>
+                  . Only administrators can review earner task submissions —
+                  sign in with an admin account or ask a Super Admin to
+                  promote this account.
+                </>
+              ) : (
+                "Only administrators can review earner task submissions."
+              )}
+            </p>
+          </div>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Link
+              href="/login"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] rounded-md hover:bg-[#15803d]"
+            >
+              Sign In as Admin
+            </Link>
+            {wrongRole && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await logoutUser();
+                }}
+                className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+              >
+                Switch Account
+              </button>
+            )}
+          </div>
         </div>
       </div>
     );

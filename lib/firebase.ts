@@ -154,6 +154,7 @@ export async function saveUserToFirestore(
 ): Promise<UserProfile> {
   const userRef = doc(db, "users", fbUser.uid);
   let existingData: Partial<UserProfile> = {};
+  let userDocReadFailed = false;
 
   try {
     const snap = await getDoc(userRef);
@@ -161,7 +162,9 @@ export async function saveUserToFirestore(
       existingData = snap.data() as Partial<UserProfile>;
     }
   } catch {
-    // Proceed even if offline
+    // Proceed even if offline — but flag it so we don't overwrite the
+    // existing document with defaulted values below.
+    userDocReadFailed = true;
   }
 
   const displayName =
@@ -262,11 +265,21 @@ export async function saveUserToFirestore(
     assignedAgentRole,
   };
 
-  try {
-    const cleanDoc = JSON.parse(JSON.stringify(userProfile));
-    await setDoc(userRef, cleanDoc, { merge: true });
-  } catch (err) {
-    console.warn("Firestore saveUserToFirestore warning:", err);
+  // Only persist when the existing doc was read successfully (or genuinely
+  // doesn't exist). If the read failed, existingData is empty and writing
+  // the profile would merge defaults over real Firestore values — e.g.
+  // resetting role to "user" and zeroing balances. Skip the write instead.
+  if (userDocReadFailed) {
+    console.warn(
+      "Firestore saveUserToFirestore: user doc read failed — skipping write to avoid overwriting existing data with defaults."
+    );
+  } else {
+    try {
+      const cleanDoc = JSON.parse(JSON.stringify(userProfile));
+      await setDoc(userRef, cleanDoc, { merge: true });
+    } catch (err) {
+      console.warn("Firestore saveUserToFirestore warning:", err);
+    }
   }
 
   return userProfile;
