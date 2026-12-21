@@ -318,3 +318,19 @@ export interface SoftwareDownload {
   uploadedAt: string;
   uploadedBy?: string;
 }
+
+export type ChatSenderRole = "user" | "admin" | "agent-admin";
+
+export interface ChatMessage {
+  id: string;
+  threadId: string; // earner userId — one conversation thread per user
+  userId: string;
+  userName: string;
+  userEmail: string;
+  senderId: string;
+  senderName: string;
+  senderRole: ChatSenderRole;
+  text: string;
+  createdAt: string; // ISO timestamp
+  read: boolean; // read by the recipient
+}

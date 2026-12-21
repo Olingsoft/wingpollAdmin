@@ -24,6 +24,7 @@ import {
   Mail,
   Megaphone,
   Menu,
+  MessageCircle,
   Monitor,
   MonitorPlay,
   MonitorSmartphone,
@@ -45,6 +46,7 @@ import { useApp } from "@/context/AppContext";
 import {
   AdFormat,
   AdPosition,
+  ChatMessage,
   DesktopAdsConfig,
   DesktopAdPlacement,
   SoftwareDownload,
@@ -63,12 +65,15 @@ import { formatFileSize, uploadToCloudinary } from "@/lib/cloudinary";
 import {
   DEFAULT_DESKTOP_ADS_CONFIG,
   deleteDownloadFromFirestore,
+  fetchAllChatMessagesFromFirestore,
   fetchAllDownloadsFromFirestore,
   fetchAllUsersFromFirestore,
   fetchDesktopAdsConfig,
   getFirebaseAuthErrorMessage,
+  markChatMessagesReadInFirestore,
   saveDesktopAdsConfig,
   saveDownloadToFirestore,
+  sendChatMessageToFirestore,
   WINGPOLL_DOMAIN,
 } from "@/lib/firebase";
 import { StatsCard } from "@/components/StatsCard";
@@ -116,11 +121,23 @@ function detectDownloadFileType(fileName: string): SoftwareFileType {
   return "other";
 }
 
+function formatChatTime(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-KE", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
 type AdminSection =
   | "overview"
   | "manage_tasks"
   | "create_task"
   | "submissions"
+  | "messages"
   | "users"
   | "email"
   | "create_user"
@@ -144,6 +161,7 @@ const ADMIN_NAV: {
   { id: "manage_tasks", label: "Manage Tasks", icon: Briefcase },
   { id: "create_task", label: "Create Task", icon: PlusCircle },
   { id: "submissions", label: "Task Submissions", icon: ClipboardCheck },
+  { id: "messages", label: "Messages", icon: MessageCircle },
   { id: "users", label: "Manage Users", icon: Users },
   { id: "email", label: "Email Users", icon: Mail },
   { id: "create_user", label: "Create Admin User", icon: UserPlus },
@@ -198,6 +216,12 @@ export default function AdminDashboardPage() {
   const [submissionFilter, setSubmissionFilter] = useState<
     "ALL" | SubmissionStatus
   >("ALL");
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
+  const [selectedChatUserId, setSelectedChatUserId] = useState<string | null>(
+    null
+  );
+  const [chatReply, setChatReply] = useState("");
+  const [chatSending, setChatSending] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userApprovalToast, setUserApprovalToast] = useState<string | null>(
     null
@@ -291,6 +315,23 @@ export default function AdminDashboardPage() {
         setSubmissionFilter(status);
       }
     }
+  }, []);
+
+  // Poll support-chat messages so the unread badge and Messages tab stay fresh.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      const list = await fetchAllChatMessagesFromFirestore();
+      if (cancelled) return;
+      list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      setChatMessages(list);
+    };
+    load();
+    const interval = setInterval(load, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
   }, []);
 
   useEffect(() => {
@@ -503,6 +544,92 @@ export default function AdminDashboardPage() {
     submissionFilter === "ALL"
       ? submissions
       : submissions.filter((s) => s.status === submissionFilter);
+
+  // Support chat: unread earner -> staff messages and per-user threads
+  const unreadChatCount = chatMessages.filter(
+    (m) => m.senderRole === "user" && !m.read
+  ).length;
+
+  const chatThreads = (() => {
+    const byUser = new Map<
+      string,
+      {
+        userId: string;
+        userName: string;
+        userEmail: string;
+        lastMessage: ChatMessage;
+        unreadCount: number;
+      }
+    >();
+    for (const m of chatMessages) {
+      const existing = byUser.get(m.userId);
+      const unread =
+        (existing?.unreadCount ?? 0) + (m.senderRole === "user" && !m.read ? 1 : 0);
+      if (!existing || m.createdAt > existing.lastMessage.createdAt) {
+        byUser.set(m.userId, {
+          userId: m.userId,
+          userName: m.userName,
+          userEmail: m.userEmail,
+          lastMessage: m,
+          unreadCount: unread,
+        });
+      } else {
+        byUser.set(m.userId, { ...existing, unreadCount: unread });
+      }
+    }
+    return Array.from(byUser.values()).sort((a, b) =>
+      b.lastMessage.createdAt.localeCompare(a.lastMessage.createdAt)
+    );
+  })();
+
+  const selectedThreadMessages = selectedChatUserId
+    ? chatMessages.filter((m) => m.userId === selectedChatUserId)
+    : [];
+
+  const openChatThread = (userId: string) => {
+    setSelectedChatUserId(userId);
+    const unreadIds = chatMessages
+      .filter((m) => m.userId === userId && m.senderRole === "user" && !m.read)
+      .map((m) => m.id);
+    if (unreadIds.length > 0) {
+      markChatMessagesReadInFirestore(unreadIds);
+      setChatMessages((prev) =>
+        prev.map((m) =>
+          unreadIds.includes(m.id) ? { ...m, read: true } : m
+        )
+      );
+    }
+  };
+
+  const handleSendChatReply = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = chatReply.trim();
+    const thread = chatThreads.find((t) => t.userId === selectedChatUserId);
+    if (!text || !thread || chatSending) return;
+
+    const msg: ChatMessage = {
+      id:
+        typeof crypto !== "undefined" && "randomUUID" in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      threadId: thread.userId,
+      userId: thread.userId,
+      userName: thread.userName,
+      userEmail: thread.userEmail,
+      senderId: user.id,
+      senderName: user.name,
+      senderRole: user.role === "agent-admin" ? "agent-admin" : "admin",
+      text,
+      createdAt: new Date().toISOString(),
+      read: false,
+    };
+
+    setChatSending(true);
+    setChatReply("");
+    setChatMessages((prev) => [...prev, msg]);
+    await sendChatMessageToFirestore(msg);
+    setChatSending(false);
+  };
   const pendingWithdrawalsCount = withdrawals.filter(
     (w) => w.status === "Processing"
   ).length;
@@ -1000,6 +1127,11 @@ export default function AdminDashboardPage() {
                     {pendingWithdrawalsCount}
                   </span>
                 )}
+                {item.id === "messages" && unreadChatCount > 0 && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-100 text-red-700 rounded">
+                    {unreadChatCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -1066,12 +1198,14 @@ export default function AdminDashboardPage() {
                 <Bell className="w-4 h-4" />
                 {pendingUsersCount +
                   pendingSubmissionsCount +
-                  pendingWithdrawalsCount >
+                  pendingWithdrawalsCount +
+                  unreadChatCount >
                   0 && (
                   <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">
                     {pendingUsersCount +
                       pendingSubmissionsCount +
-                      pendingWithdrawalsCount}
+                      pendingWithdrawalsCount +
+                      unreadChatCount}
                   </span>
                 )}
               </button>
@@ -1093,7 +1227,8 @@ export default function AdminDashboardPage() {
                   <div className="divide-y divide-slate-100 text-xs">
                     {pendingUsersCount === 0 &&
                     pendingSubmissionsCount === 0 &&
-                    pendingWithdrawalsCount === 0 ? (
+                    pendingWithdrawalsCount === 0 &&
+                    unreadChatCount === 0 ? (
                       <p className="p-4 text-center text-slate-400">
                         All caught up! No pending reviews.
                       </p>
@@ -1147,6 +1282,23 @@ export default function AdminDashboardPage() {
                             </span>
                             <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-[#14532D] font-bold text-[10px]">
                               {pendingWithdrawalsCount}
+                            </span>
+                          </button>
+                        )}
+                        {unreadChatCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab("messages");
+                              setNotifOpen(false);
+                            }}
+                            className="w-full text-left px-3.5 py-2.5 hover:bg-slate-50 flex items-center justify-between cursor-pointer"
+                          >
+                            <span className="font-medium text-slate-800">
+                              New messages from earners
+                            </span>
+                            <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 font-bold text-[10px]">
+                              {unreadChatCount}
                             </span>
                           </button>
                         )}
@@ -1943,6 +2095,194 @@ export default function AdminDashboardPage() {
                       )}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 4b. SUPPORT CHAT MESSAGES */}
+          {activeTab === "messages" && (
+            <div className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">
+                  Earner Messages
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Conversations between earners and the admin team. Select a
+                  conversation to read and reply.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {/* Conversation list */}
+                <div className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
+                  <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-900">
+                    Conversations ({chatThreads.length})
+                  </div>
+                  <div className="divide-y divide-slate-100 max-h-[560px] overflow-y-auto">
+                    {chatThreads.length === 0 ? (
+                      <p className="p-6 text-center text-xs text-slate-400">
+                        No messages yet. Earner messages will appear here.
+                      </p>
+                    ) : (
+                      chatThreads.map((thread) => {
+                        const active = selectedChatUserId === thread.userId;
+                        return (
+                          <button
+                            key={thread.userId}
+                            type="button"
+                            onClick={() => openChatThread(thread.userId)}
+                            className={`w-full text-left px-4 py-3 flex items-start justify-between gap-2 transition-colors cursor-pointer ${
+                              active
+                                ? "bg-[#F0FDF4]"
+                                : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-slate-900 truncate">
+                                {thread.userName}
+                              </p>
+                              <p className="text-[11px] text-slate-400 truncate">
+                                {thread.userEmail}
+                              </p>
+                              <p
+                                className={`text-[11px] mt-1 truncate ${
+                                  thread.unreadCount > 0
+                                    ? "font-semibold text-slate-800"
+                                    : "text-slate-500"
+                                }`}
+                              >
+                                {thread.lastMessage.senderRole === "user"
+                                  ? ""
+                                  : `${thread.lastMessage.senderName}: `}
+                                {thread.lastMessage.text}
+                              </p>
+                            </div>
+                            <div className="flex flex-col items-end gap-1 shrink-0">
+                              <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                {formatChatTime(thread.lastMessage.createdAt)}
+                              </span>
+                              {thread.unreadCount > 0 && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-bold min-w-[18px] text-center">
+                                  {thread.unreadCount}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Thread view + reply */}
+                <div className="lg:col-span-8 bg-white border border-slate-200 rounded-lg flex flex-col overflow-hidden">
+                  {selectedChatUserId ? (
+                    <>
+                      <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                        <div>
+                          <p className="text-sm font-bold text-slate-900">
+                            {chatThreads.find(
+                              (t) => t.userId === selectedChatUserId
+                            )?.userName || "Earner"}
+                          </p>
+                          <p className="text-[11px] text-slate-400">
+                            {chatThreads.find(
+                              (t) => t.userId === selectedChatUserId
+                            )?.userEmail}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="h-[460px] overflow-y-auto px-4 sm:px-5 py-4 space-y-3 bg-slate-50/60">
+                        {selectedThreadMessages.map((m) => {
+                          const fromStaff = m.senderRole !== "user";
+                          return (
+                            <div
+                              key={m.id}
+                              className={`flex ${fromStaff ? "justify-end" : "justify-start"}`}
+                            >
+                              <div
+                                className={`max-w-[80%] rounded-lg px-3.5 py-2.5 text-xs leading-relaxed ${
+                                  fromStaff
+                                    ? "bg-[#16A34A] text-white rounded-br-sm"
+                                    : "bg-white border border-slate-200 text-slate-800 rounded-bl-sm"
+                                }`}
+                              >
+                                <p
+                                  className={`text-[10px] font-bold uppercase tracking-wide mb-0.5 ${
+                                    fromStaff
+                                      ? "text-emerald-100"
+                                      : "text-[#16A34A]"
+                                  }`}
+                                >
+                                  {fromStaff
+                                    ? m.senderName || "Admin"
+                                    : m.senderName || "Earner"}
+                                </p>
+                                <p className="whitespace-pre-wrap break-words">
+                                  {m.text}
+                                </p>
+                                <p
+                                  className={`text-[10px] mt-1 ${
+                                    fromStaff
+                                      ? "text-emerald-100"
+                                      : "text-slate-400"
+                                  }`}
+                                >
+                                  {formatChatTime(m.createdAt)}
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <form
+                        onSubmit={handleSendChatReply}
+                        className="border-t border-slate-100 p-3.5 flex items-end gap-2"
+                      >
+                        <textarea
+                          rows={1}
+                          value={chatReply}
+                          onChange={(e) => setChatReply(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" && !e.shiftKey) {
+                              e.preventDefault();
+                              handleSendChatReply(e);
+                            }
+                          }}
+                          placeholder="Type a reply to this earner..."
+                          className="flex-1 px-3.5 py-2.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-[#16A34A] resize-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!chatReply.trim() || chatSending}
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803d] disabled:opacity-50 rounded-md cursor-pointer transition-colors"
+                        >
+                          {chatSending ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <MessageCircle className="w-3.5 h-3.5" />
+                          )}
+                          <span>Reply</span>
+                        </button>
+                      </form>
+                    </>
+                  ) : (
+                    <div className="flex-1 min-h-[560px] flex flex-col items-center justify-center text-center gap-2 p-8">
+                      <div className="w-11 h-11 rounded-full bg-[#F0FDF4] border border-emerald-200 text-[#16A34A] flex items-center justify-center">
+                        <MessageCircle className="w-5 h-5" />
+                      </div>
+                      <p className="text-sm font-semibold text-slate-800">
+                        Select a conversation
+                      </p>
+                      <p className="text-xs text-slate-500 max-w-xs">
+                        Choose an earner on the left to view the message thread
+                        and reply.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
