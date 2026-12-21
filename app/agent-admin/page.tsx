@@ -159,6 +159,9 @@ export default function AgentAdminPage() {
   const approvedSubmissionsCount = visibleSubmissions.filter(
     (s) => s.status === "Approved"
   ).length;
+  const rejectedSubmissionsCount = visibleSubmissions.filter(
+    (s) => s.status === "Rejected"
+  ).length;
 
   const filteredSubmissions = (
     submissionFilter === "ALL"
@@ -1208,13 +1211,27 @@ export default function AgentAdminPage() {
                         : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                         }`}
                     >
-                      {filterVal === "ALL"
-                        ? "All"
-                        : filterVal === "Pending Review"
-                          ? "Pending"
-                          : filterVal === "Revision Required"
-                            ? "Request Corrections"
-                            : filterVal}
+                      {(() => {
+                        const label =
+                          filterVal === "ALL"
+                            ? "All"
+                            : filterVal === "Pending Review"
+                              ? "Pending"
+                              : filterVal === "Revision Required"
+                                ? "Request Corrections"
+                                : filterVal;
+                        const count =
+                          filterVal === "ALL"
+                            ? visibleSubmissions.length
+                            : filterVal === "Pending Review"
+                              ? pendingSubmissionsCount
+                              : filterVal === "Revision Required"
+                                ? revisionSubmissionsCount
+                                : filterVal === "Approved"
+                                  ? approvedSubmissionsCount
+                                  : rejectedSubmissionsCount;
+                        return `${label} (${count})`;
+                      })()}
                     </button>
                   ))}
                 </div>

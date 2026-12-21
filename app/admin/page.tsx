@@ -557,6 +557,15 @@ export default function AdminDashboardPage() {
   const approvedSubmissionsCount = submissions.filter(
     (s) => s.status === "Approved"
   ).length;
+  const submissionStatusCounts: Record<SubmissionStatus, number> = {
+    "Pending Review": submissions.filter((s) => s.status === "Pending Review")
+      .length,
+    "Revision Required": submissions.filter(
+      (s) => s.status === "Revision Required"
+    ).length,
+    Approved: submissions.filter((s) => s.status === "Approved").length,
+    Rejected: submissions.filter((s) => s.status === "Rejected").length,
+  };
   const filteredSubmissions = (
     submissionFilter === "ALL"
       ? submissions
@@ -2038,13 +2047,21 @@ export default function AdminDashboardPage() {
                         : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                         }`}
                     >
-                      {filterVal === "ALL"
-                        ? "All"
-                        : filterVal === "Pending Review"
-                          ? "Pending"
-                          : filterVal === "Revision Required"
-                            ? "Request Corrections"
-                            : filterVal}
+                      {(() => {
+                        const label =
+                          filterVal === "ALL"
+                            ? "All"
+                            : filterVal === "Pending Review"
+                              ? "Pending"
+                              : filterVal === "Revision Required"
+                                ? "Request Corrections"
+                                : filterVal;
+                        const count =
+                          filterVal === "ALL"
+                            ? submissions.length
+                            : submissionStatusCounts[filterVal];
+                        return `${label} (${count})`;
+                      })()}
                     </button>
                   ))}
                 </div>
