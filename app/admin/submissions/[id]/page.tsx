@@ -83,6 +83,7 @@ function AdminSubmissionReviewContent() {
     user.role === "agent-admin"
       ? "/agent-admin?tab=submissions"
       : "/admin?tab=submissions";
+  const pendingSubmissionsHref = `${submissionsBackHref}&status=Pending%20Review`;
 
   // 2. Check if logged in and role is admin or agent-admin
   if (!firebaseUser || !canReviewSubmissions) {
@@ -205,6 +206,15 @@ function AdminSubmissionReviewContent() {
     );
   }
 
+  const scheduleRedirect = () => {
+    if (redirectTimerRef.current) {
+      clearTimeout(redirectTimerRef.current);
+    }
+    redirectTimerRef.current = setTimeout(() => {
+      router.push(pendingSubmissionsHref);
+    }, 1200);
+  };
+
   const handleApprove = () => {
     const finalFeedback =
       feedback.trim() ||
@@ -213,8 +223,9 @@ function AdminSubmissionReviewContent() {
     setDecisionBanner({
       type: "approved",
       title: `Submission Approved — KSh ${submission.reward.toLocaleString()} Granted!`,
-      message: `KSh ${submission.reward.toLocaleString()} has been credited directly to ${submission.userName}'s Available Balance in Firestore.`,
+      message: `KSh ${submission.reward.toLocaleString()} has been credited directly to ${submission.userName}'s Available Balance in Firestore. Redirecting back to pending submissions...`,
     });
+    scheduleRedirect();
   };
 
   const openCorrectionModal = () => {
@@ -238,14 +249,9 @@ function AdminSubmissionReviewContent() {
     setDecisionBanner({
       type: "revision",
       title: "Corrections Requested Successfully!",
-      message: `${submission.userName} has been notified with your correction notes. Redirecting back to submissions...`,
+      message: `${submission.userName} has been notified with your correction notes. Redirecting back to pending submissions...`,
     });
-    if (redirectTimerRef.current) {
-      clearTimeout(redirectTimerRef.current);
-    }
-    redirectTimerRef.current = setTimeout(() => {
-      router.push(submissionsBackHref);
-    }, 1200);
+    scheduleRedirect();
   };
 
   const handleReject = () => {
@@ -256,8 +262,9 @@ function AdminSubmissionReviewContent() {
     setDecisionBanner({
       type: "rejected",
       title: "Submission Rejected",
-      message: `Submission #${submission.id} by ${submission.userName} has been marked as Rejected.`,
+      message: `Submission #${submission.id} by ${submission.userName} has been marked as Rejected. Redirecting back to pending submissions...`,
     });
+    scheduleRedirect();
   };
 
   return (
@@ -316,10 +323,10 @@ function AdminSubmissionReviewContent() {
 
             <button
               type="button"
-              onClick={() => router.push(submissionsBackHref)}
+              onClick={() => router.push(pendingSubmissionsHref)}
               className="px-4 py-2 text-xs font-semibold bg-slate-900 text-white rounded-md hover:bg-slate-800 shrink-0 cursor-pointer"
             >
-              Back to All Submissions →
+              Back to Pending Submissions →
             </button>
           </div>
         )}

@@ -52,6 +52,7 @@ import {
   SoftwarePlatform,
   Submission,
   SubmissionFormat,
+  SubmissionStatus,
   Task,
   TaskAttachment,
   TaskCategory,
@@ -194,6 +195,9 @@ export default function AdminDashboardPage() {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminSection>("overview");
+  const [submissionFilter, setSubmissionFilter] = useState<
+    "ALL" | SubmissionStatus
+  >("ALL");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userApprovalToast, setUserApprovalToast] = useState<string | null>(
     null
@@ -276,6 +280,15 @@ export default function AdminDashboardPage() {
       const tab = params.get("tab") as AdminSection | null;
       if (tab && ADMIN_NAV.some((n) => n.id === tab)) {
         setActiveTab(tab);
+      }
+      const status = params.get("status");
+      if (
+        status === "Pending Review" ||
+        status === "Approved" ||
+        status === "Rejected" ||
+        status === "Revision Required"
+      ) {
+        setSubmissionFilter(status);
       }
     }
   }, []);
@@ -486,6 +499,10 @@ export default function AdminDashboardPage() {
   const approvedSubmissionsCount = submissions.filter(
     (s) => s.status === "Approved"
   ).length;
+  const filteredSubmissions =
+    submissionFilter === "ALL"
+      ? submissions
+      : submissions.filter((s) => s.status === submissionFilter);
   const pendingWithdrawalsCount = withdrawals.filter(
     (w) => w.status === "Processing"
   ).length;
@@ -1816,15 +1833,47 @@ export default function AdminDashboardPage() {
           {/* 4. SUBMISSION MANAGEMENT */}
           {activeTab === "submissions" && (
             <div className="space-y-4">
-              <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Task Submissions Moderation
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Click &ldquo;Review&rdquo; on any submission to open its
-                  dedicated review page and Approve, Request Corrections, or
-                  Reject.
-                </p>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">
+                    Task Submissions Moderation
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Click &ldquo;Review&rdquo; on any submission to open its
+                    dedicated review page and Approve, Request Corrections, or
+                    Reject.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      "ALL",
+                      "Pending Review",
+                      "Revision Required",
+                      "Approved",
+                      "Rejected",
+                    ] as const
+                  ).map((filterVal) => (
+                    <button
+                      key={filterVal}
+                      type="button"
+                      onClick={() => setSubmissionFilter(filterVal)}
+                      className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${submissionFilter === filterVal
+                        ? "bg-[#14532D] text-white"
+                        : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
+                        }`}
+                    >
+                      {filterVal === "ALL"
+                        ? "All"
+                        : filterVal === "Pending Review"
+                          ? "Pending"
+                          : filterVal === "Revision Required"
+                            ? "Request Corrections"
+                            : filterVal}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -1843,17 +1892,17 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {submissions.length === 0 ? (
+                      {filteredSubmissions.length === 0 ? (
                         <tr>
                           <td
                             colSpan={6}
                             className="py-8 px-4 text-center text-slate-400"
                           >
-                            No earner submissions yet.
+                            No matching submissions found.
                           </td>
                         </tr>
                       ) : (
-                        submissions.map((sub) => (
+                        filteredSubmissions.map((sub) => (
                           <tr key={sub.id} className="hover:bg-slate-50/80">
                             <td className="py-3.5 px-4">
                               <p className="font-semibold text-slate-900">

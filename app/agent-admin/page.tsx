@@ -78,6 +78,15 @@ export default function AgentAdminPage() {
       if (tab && AGENT_ADMIN_NAV.some((n) => n.id === tab)) {
         setActiveTab(tab);
       }
+      const status = params.get("status");
+      if (
+        status === "Pending Review" ||
+        status === "Approved" ||
+        status === "Rejected" ||
+        status === "Revision Required"
+      ) {
+        setSubmissionFilter(status);
+      }
     }
   }, []);
 
@@ -1177,7 +1186,13 @@ export default function AgentAdminPage() {
                         : "bg-white border border-slate-200 text-slate-600 hover:bg-slate-50"
                         }`}
                     >
-                      {filterVal === "ALL" ? "All" : filterVal}
+                      {filterVal === "ALL"
+                        ? "All"
+                        : filterVal === "Pending Review"
+                          ? "Pending"
+                          : filterVal === "Revision Required"
+                            ? "Request Corrections"
+                            : filterVal}
                     </button>
                   ))}
                 </div>
