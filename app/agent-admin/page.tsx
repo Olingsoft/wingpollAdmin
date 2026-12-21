@@ -33,6 +33,23 @@ import { WINGPOLL_DOMAIN } from "@/lib/firebase";
 import { StatsCard } from "@/components/StatsCard";
 import { StatusBadge } from "@/components/StatusBadge";
 
+// submittedAt is stored as a locale string like "21/12/2026, 19:30" — parse it
+// explicitly because new Date() would misread the day/month order.
+function parseSubmittedAt(value: string): number {
+  const match = value.match(
+    /(\d{1,2})[/-](\d{1,2})[/-](\d{4}),?\s*(\d{1,2}):(\d{2})/
+  );
+  if (!match) return 0;
+  const [, dd, mm, yyyy, hh, mi] = match;
+  return new Date(
+    Number(yyyy),
+    Number(mm) - 1,
+    Number(dd),
+    Number(hh),
+    Number(mi)
+  ).getTime();
+}
+
 type AgentAdminSection =
   | "overview"
   | "manage_tasks"
@@ -143,10 +160,15 @@ export default function AgentAdminPage() {
     (s) => s.status === "Approved"
   ).length;
 
-  const filteredSubmissions =
+  const filteredSubmissions = (
     submissionFilter === "ALL"
       ? visibleSubmissions
-      : visibleSubmissions.filter((s) => s.status === submissionFilter);
+      : visibleSubmissions.filter((s) => s.status === submissionFilter)
+  )
+    .slice()
+    .sort(
+      (a, b) => parseSubmittedAt(a.submittedAt) - parseSubmittedAt(b.submittedAt)
+    );
 
   const startEditTask = (task: Task) => {
     setEditingTaskId(task.id);
