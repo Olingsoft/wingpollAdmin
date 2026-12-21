@@ -239,6 +239,7 @@ export default function AdminDashboardPage() {
   );
   const [chatReply, setChatReply] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userApprovalToast, setUserApprovalToast] = useState<string | null>(
     null
@@ -566,6 +567,18 @@ export default function AdminDashboardPage() {
     Approved: submissions.filter((s) => s.status === "Approved").length,
     Rejected: submissions.filter((s) => s.status === "Rejected").length,
   };
+  const filteredUsers = (() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return allUsers;
+    return allUsers.filter(
+      (u) =>
+        u.name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        (u.phone || "").toLowerCase().includes(q) ||
+        (u.mpesaNumber || "").toLowerCase().includes(q)
+    );
+  })();
+
   const filteredSubmissions = (
     submissionFilter === "ALL"
       ? submissions
@@ -617,6 +630,17 @@ export default function AdminDashboardPage() {
     ? chatMessages.filter((m) => m.userId === selectedChatUserId)
     : [];
 
+  const selectedChatUser = selectedChatUserId
+    ? allUsers.find((u) => u.id === selectedChatUserId)
+    : undefined;
+  const selectedChatThread = selectedChatUserId
+    ? chatThreads.find((t) => t.userId === selectedChatUserId)
+    : undefined;
+  const selectedChatDisplayName =
+    selectedChatThread?.userName || selectedChatUser?.name || "Earner";
+  const selectedChatDisplayEmail =
+    selectedChatThread?.userEmail || selectedChatUser?.email || "";
+
   const openChatThread = (userId: string) => {
     setSelectedChatUserId(userId);
     const unreadIds = chatMessages
@@ -635,18 +659,17 @@ export default function AdminDashboardPage() {
   const handleSendChatReply = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = chatReply.trim();
-    const thread = chatThreads.find((t) => t.userId === selectedChatUserId);
-    if (!text || !thread || chatSending) return;
+    if (!text || !selectedChatUserId || chatSending) return;
 
     const msg: ChatMessage = {
       id:
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
-      threadId: thread.userId,
-      userId: thread.userId,
-      userName: thread.userName,
-      userEmail: thread.userEmail,
+      threadId: selectedChatUserId,
+      userId: selectedChatUserId,
+      userName: selectedChatDisplayName,
+      userEmail: selectedChatDisplayEmail,
       senderId: user.id,
       senderName: user.name,
       senderRole: user.role === "agent-admin" ? "agent-admin" : "admin",
@@ -2155,8 +2178,26 @@ export default function AdminDashboardPage() {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                 {/* Conversation list */}
                 <div className="lg:col-span-4 bg-white border border-slate-200 rounded-lg overflow-hidden">
-                  <div className="px-4 py-3 border-b border-slate-100 text-xs font-bold text-slate-900">
-                    Conversations ({chatThreads.length})
+                  <div className="px-4 py-3 border-b border-slate-100 space-y-2">
+                    <p className="text-xs font-bold text-slate-900">
+                      Conversations ({chatThreads.length})
+                    </p>
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) openChatThread(e.target.value);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-[#16A34A]"
+                    >
+                      <option value="">+ Message a user…</option>
+                      {allUsers
+                        .filter((u) => u.status === "Active")
+                        .map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name} ({u.email})
+                          </option>
+                        ))}
+                    </select>
                   </div>
                   <div className="divide-y divide-slate-100 max-h-[560px] overflow-y-auto">
                     {chatThreads.length === 0 ? (
@@ -2221,19 +2262,24 @@ export default function AdminDashboardPage() {
                       <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
                         <div>
                           <p className="text-sm font-bold text-slate-900">
-                            {chatThreads.find(
-                              (t) => t.userId === selectedChatUserId
-                            )?.userName || "Earner"}
+                            {selectedChatDisplayName}
                           </p>
                           <p className="text-[11px] text-slate-400">
-                            {chatThreads.find(
-                              (t) => t.userId === selectedChatUserId
-                            )?.userEmail}
+                            {selectedChatDisplayEmail}
                           </p>
                         </div>
                       </div>
 
                       <div className="h-[460px] overflow-y-auto px-4 sm:px-5 py-4 space-y-3 bg-slate-50/60">
+                        {selectedThreadMessages.length === 0 && (
+                          <div className="h-full flex flex-col items-center justify-center text-center gap-1.5">
+                            <MessageCircle className="w-6 h-6 text-slate-300" />
+                            <p className="text-xs text-slate-500">
+                              No messages yet — say hello to start the
+                              conversation.
+                            </p>
+                          </div>
+                        )}
                         {selectedThreadMessages.map((m) => {
                           const fromStaff = m.senderRole !== "user";
                           return (
@@ -2381,6 +2427,19 @@ export default function AdminDashboardPage() {
               )}
 
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-slate-900">
+                    All Users ({filteredUsers.length}
+                    {userSearch.trim() ? ` of ${allUsers.length}` : ""})
+                  </p>
+                  <input
+                    type="text"
+                    value={userSearch}
+                    onChange={(e) => setUserSearch(e.target.value)}
+                    placeholder="Search by name, email, phone or M-Pesa..."
+                    className="w-full sm:w-80 px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:bg-white focus:border-[#16A34A]"
+                  />
+                </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-left border-collapse">
                     <thead>
@@ -2398,12 +2457,25 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {allUsers.map((u) => (
+                      {filteredUsers.length === 0 ? (
+                        <tr>
+                          <td
+                            colSpan={10}
+                            className="py-8 px-4 text-center text-slate-400"
+                          >
+                            No users match your search.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredUsers.map((u) => (
                         <tr key={u.id} className="hover:bg-slate-50/80">
                           <td className="py-3.5 px-4">
-                            <p className="font-semibold text-slate-900">
+                            <Link
+                              href={`/admin/users/${u.id}`}
+                              className="font-semibold text-slate-900 hover:text-[#16A34A] hover:underline"
+                            >
                               {u.name}
-                            </p>
+                            </Link>
                             <span className="text-[11px] text-slate-400 block">
                               {u.email}
                             </span>
@@ -2507,6 +2579,13 @@ export default function AdminDashboardPage() {
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <div className="inline-flex items-center justify-end gap-1.5 relative">
+                              <Link
+                                href={`/admin/users/${u.id}`}
+                                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>View</span>
+                              </Link>
                               {(u.status === "Pending Approval" ||
                                 u.status === "Rejected") && (
                                 <button
@@ -2549,7 +2628,8 @@ export default function AdminDashboardPage() {
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>

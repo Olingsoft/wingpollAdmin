@@ -1,0 +1,534 @@
+"use client";
+
+import React, { Suspense } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import {
+  ArrowLeft,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  ClipboardCheck,
+  Clock,
+  CreditCard,
+  Loader2,
+  Mail,
+  Phone,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  Users,
+  Wallet,
+} from "lucide-react";
+import { useApp } from "@/context/AppContext";
+import { StatusBadge } from "@/components/StatusBadge";
+import { TransactionTable } from "@/components/TransactionTable";
+
+// submittedAt/requestedAt are locale strings like "21/12/2026, 19:30" — parse
+// explicitly because lexicographic/Date parsing would misread day/month order.
+function parseTimestamp(value: string): number {
+  const match = value.match(
+    /(\d{1,2})[/-](\d{1,2})[/-](\d{4}),?\s*(\d{1,2}):(\d{2})/
+  );
+  if (!match) return 0;
+  const [, dd, mm, yyyy, hh, mi] = match;
+  return new Date(
+    Number(yyyy),
+    Number(mm) - 1,
+    Number(dd),
+    Number(hh),
+    Number(mi)
+  ).getTime();
+}
+
+function AdminUserDetailContent() {
+  const params = useParams<{ id: string }>();
+  const {
+    user,
+    firebaseUser,
+    authLoading,
+    allUsers,
+    submissions,
+    withdrawals,
+    transactions,
+    logoutUser,
+  } = useApp();
+
+  const targetUser = allUsers.find((u) => u.id === params.id);
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-sm w-full text-center space-y-3 shadow-xs">
+          <Loader2 className="w-7 h-7 text-[#16A34A] animate-spin mx-auto" />
+          <p className="text-sm font-semibold text-slate-800">
+            Loading User Profile...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const canView = user.role === "admin" || user.role === "agent-admin";
+
+  if (!firebaseUser || !canView) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+        <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-md w-full text-center space-y-4 shadow-xs">
+          <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-bold text-slate-900">
+            Admin Access Required
+          </h1>
+          <p className="text-xs text-slate-500">
+            Only administrators can view user details.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
+            <Link
+              href="/login"
+              className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] rounded-md hover:bg-[#15803d]"
+            >
+              Sign In as Admin
+            </Link>
+            <button
+              type="button"
+              onClick={async () => {
+                await logoutUser();
+              }}
+              className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+            >
+              Switch Account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!targetUser) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+        <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center">
+          <Link
+            href="/admin?tab=users"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-[#16A34A]"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Manage Users</span>
+          </Link>
+        </header>
+        <main className="flex-1 p-6 max-w-3xl w-full mx-auto flex items-center justify-center">
+          <div className="bg-white border border-slate-200 rounded-lg p-8 text-center space-y-3 w-full">
+            <p className="text-sm font-bold text-slate-900">
+              User not found
+            </p>
+            <p className="text-xs text-slate-500">
+              This user may have been removed from Firestore.
+            </p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const userTxns = transactions.filter((t) => t.userId === targetUser.id);
+  const userSubs = submissions
+    .filter((s) => s.userId === targetUser.id)
+    .sort((a, b) => parseTimestamp(b.submittedAt) - parseTimestamp(a.submittedAt));
+  const userWithdrawals = withdrawals
+    .filter((w) => w.userId === targetUser.id)
+    .sort((a, b) => parseTimestamp(b.requestedAt) - parseTimestamp(a.requestedAt));
+
+  const byType = new Map<string, number>();
+  userTxns.forEach((t) => {
+    byType.set(t.type, (byType.get(t.type) ?? 0) + t.amount);
+  });
+  const typeRows = Array.from(byType.entries()).sort((a, b) => b[1] - a[1]);
+  const ledgerNet = userTxns.reduce((s, t) => s + t.amount, 0);
+
+  const roleLabel =
+    targetUser.role === "admin"
+      ? "Super Admin"
+      : targetUser.role === "agent-admin"
+        ? "Agent Admin"
+        : "User";
+
+  const statCards = [
+    {
+      label: "Available Balance",
+      value: `KSh ${(targetUser.availableBalance || 0).toLocaleString()}`,
+      icon: Wallet,
+      accent: "text-[#16A34A]",
+    },
+    {
+      label: "Pending Earnings",
+      value: `KSh ${(targetUser.pendingEarnings || 0).toLocaleString()}`,
+      icon: Clock,
+      accent: "text-amber-600",
+    },
+    {
+      label: "Total Earned",
+      value: `KSh ${(targetUser.totalEarnings || 0).toLocaleString()}`,
+      icon: CheckCircle2,
+      accent: "text-slate-800",
+    },
+    {
+      label: "Completed Tasks",
+      value: String(targetUser.completedTasks ?? 0),
+      icon: Briefcase,
+      accent: "text-slate-800",
+    },
+    {
+      label: "Task Earnings",
+      value: `KSh ${(targetUser.taskEarnings || 0).toLocaleString()}`,
+      icon: ClipboardCheck,
+      accent: "text-slate-800",
+    },
+    {
+      label: "Referral Earnings",
+      value: `KSh ${(targetUser.referralEarnings || 0).toLocaleString()}`,
+      icon: Users,
+      accent: "text-slate-800",
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
+      <header className="sticky top-0 z-30 h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4">
+        <Link
+          href="/admin?tab=users"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors"
+        >
+          <ArrowLeft className="w-3.5 h-3.5" />
+          <span>Back to Manage Users</span>
+        </Link>
+        <StatusBadge status={targetUser.status} size="md" />
+      </header>
+
+      <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
+        {/* Profile card */}
+        <div className="bg-white border border-slate-200 rounded-lg p-5 sm:p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-center gap-4">
+              {targetUser.photoURL ? (
+                <img
+                  src={targetUser.photoURL}
+                  alt={targetUser.name}
+                  className="w-14 h-14 rounded-full object-cover border border-slate-200"
+                />
+              ) : (
+                <div className="w-14 h-14 rounded-full bg-[#14532D] text-white text-lg font-bold flex items-center justify-center">
+                  {targetUser.avatarInitials}
+                </div>
+              )}
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                    {targetUser.name}
+                  </h1>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${
+                      targetUser.role === "admin"
+                        ? "bg-[#14532D] text-white"
+                        : targetUser.role === "agent-admin"
+                          ? "bg-emerald-100 text-[#14532D] border border-emerald-300"
+                          : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    <ShieldCheck className="w-3 h-3" />
+                    {roleLabel}
+                  </span>
+                </div>
+                <div className="mt-1.5 space-y-1 text-xs text-slate-500">
+                  <p className="flex items-center gap-1.5">
+                    <Mail className="w-3.5 h-3.5 text-slate-400" />
+                    {targetUser.email}
+                    {targetUser.emailVerified && (
+                      <span className="text-[#16A34A] font-semibold">
+                        (verified)
+                      </span>
+                    )}
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    {targetUser.phone || "—"}
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Wallet className="w-3.5 h-3.5 text-slate-400" />
+                    M-Pesa: {targetUser.mpesaNumber || "—"}
+                    {targetUser.mpesaConfirmed && (
+                      <span className="text-[#16A34A] font-semibold">
+                        (confirmed
+                        {targetUser.mpesaConfirmedAt
+                          ? ` ${targetUser.mpesaConfirmedAt}`
+                          : ""}
+                        )
+                      </span>
+                    )}
+                  </p>
+                  <p className="flex items-center gap-1.5">
+                    <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                    Joined {targetUser.joinedDate}
+                    {targetUser.referralCode && (
+                      <span className="text-slate-400">
+                        • Referral code: {targetUser.referralCode}
+                      </span>
+                    )}
+                  </p>
+                  {(targetUser.assignedAgentName ||
+                    targetUser.rateTier ||
+                    targetUser.sessionRate) && (
+                    <p className="flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5 text-slate-400" />
+                      {targetUser.assignedAgentName &&
+                        `Agent: ${targetUser.assignedAgentName}`}
+                      {targetUser.rateTier &&
+                        ` • Rate tier: ${targetUser.rateTier}`}
+                      {targetUser.sessionRate != null &&
+                        ` • KSh ${targetUser.sessionRate}/session`}
+                      {targetUser.onlineRateUsd != null &&
+                        targetUser.onlineRateUsd > 0 &&
+                        ` • $${targetUser.onlineRateUsd}/hr online`}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Link
+                href={`/admin?tab=submissions`}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-md"
+              >
+                <ClipboardCheck className="w-3.5 h-3.5" />
+                <span>Their Submissions ({userSubs.length})</span>
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Balance & earnings stats */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+          {statCards.map((card) => {
+            const Icon = card.icon;
+            return (
+              <div
+                key={card.label}
+                className="bg-white border border-slate-200 rounded-lg p-4"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  <Icon className={`w-3.5 h-3.5 ${card.accent}`} />
+                  {card.label}
+                </div>
+                <p className="mt-1.5 text-base sm:text-lg font-bold text-slate-900 tabular-nums">
+                  {card.value}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          {/* Earnings by source */}
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <h2 className="text-sm font-bold text-slate-900">
+                Earnings by Source
+              </h2>
+              <span
+                className={`text-xs font-bold tabular-nums ${
+                  ledgerNet >= 0 ? "text-[#16A34A]" : "text-red-600"
+                }`}
+              >
+                Ledger net: {ledgerNet >= 0 ? "+" : "-"}KSh{" "}
+                {Math.abs(ledgerNet).toLocaleString()}
+              </span>
+            </div>
+            {typeRows.length === 0 ? (
+              <p className="text-xs text-slate-400">
+                No ledger entries recorded for this user yet.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {typeRows.map(([type, total]) => (
+                  <div
+                    key={type}
+                    className="flex items-center justify-between px-3 py-2 rounded-md bg-slate-50 border border-slate-200"
+                  >
+                    <span className="text-xs font-medium text-slate-600">
+                      {type}
+                    </span>
+                    <span
+                      className={`text-xs font-bold tabular-nums ${
+                        total >= 0 ? "text-[#16A34A]" : "text-red-600"
+                      }`}
+                    >
+                      {total >= 0 ? "+" : "-"}KSh{" "}
+                      {Math.abs(total).toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Submissions */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">
+                Task Submissions ({userSubs.length})
+              </h2>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                    <th className="py-3 px-4">Task</th>
+                    <th className="py-3 px-4">Submitted</th>
+                    <th className="py-3 px-4">Reward</th>
+                    <th className="py-3 px-4">Status</th>
+                    <th className="py-3 px-4 text-right">Review</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-xs">
+                  {userSubs.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={5}
+                        className="py-8 px-4 text-center text-slate-400"
+                      >
+                        This user has no task submissions yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    userSubs.map((s) => (
+                      <tr key={s.id} className="hover:bg-slate-50/80">
+                        <td className="py-3 px-4">
+                          <p className="font-semibold text-slate-900">
+                            {s.taskTitle}
+                          </p>
+                          <span className="text-[11px] text-slate-400">
+                            #{s.id} • {s.category}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                          {s.submittedAt}
+                        </td>
+                        <td className="py-3 px-4 font-bold text-[#14532D] whitespace-nowrap">
+                          KSh {s.reward}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <StatusBadge status={s.status} />
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <Link
+                            href={`/admin/submissions/${s.id}`}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#16A34A] hover:bg-[#15803d] text-white"
+                          >
+                            Review
+                          </Link>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Withdrawals */}
+        <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-[#16A34A]" />
+            <h2 className="text-sm font-bold text-slate-900">
+              Withdrawal Requests ({userWithdrawals.length})
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="py-3 px-4">Reference</th>
+                  <th className="py-3 px-4">Requested</th>
+                  <th className="py-3 px-4">Amount</th>
+                  <th className="py-3 px-4">M-Pesa</th>
+                  <th className="py-3 px-4">Status</th>
+                  <th className="py-3 px-4 text-right">Open</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {userWithdrawals.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={6}
+                      className="py-8 px-4 text-center text-slate-400"
+                    >
+                      No withdrawal requests from this user.
+                    </td>
+                  </tr>
+                ) : (
+                  userWithdrawals.map((w) => (
+                    <tr key={w.id} className="hover:bg-slate-50/80">
+                      <td className="py-3 px-4 font-mono font-medium text-slate-800">
+                        {w.reference}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500 whitespace-nowrap">
+                        {w.requestedAt}
+                      </td>
+                      <td className="py-3 px-4 font-bold text-slate-900 whitespace-nowrap">
+                        KSh {w.amount.toLocaleString()}
+                      </td>
+                      <td className="py-3 px-4 font-mono text-slate-600">
+                        {w.mpesaNumber}
+                      </td>
+                      <td className="py-3 px-4 whitespace-nowrap">
+                        <StatusBadge status={w.status} />
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <Link
+                          href={`/admin/withdrawals/${w.id}`}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                        >
+                          Open
+                        </Link>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Transaction ledger */}
+        <div className="space-y-3">
+          <h2 className="text-sm font-bold text-slate-900">
+            Transaction Ledger ({userTxns.length})
+          </h2>
+          <TransactionTable transactions={userTxns} limit={50} />
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default function AdminUserDetailPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-lg p-8 max-w-sm w-full text-center space-y-3 shadow-xs">
+            <Loader2 className="w-7 h-7 text-[#16A34A] animate-spin mx-auto" />
+            <p className="text-sm font-semibold text-slate-800">
+              Loading User Profile...
+            </p>
+          </div>
+        </div>
+      }
+    >
+      <AdminUserDetailContent />
+    </Suspense>
+  );
+}
