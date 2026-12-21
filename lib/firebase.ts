@@ -151,6 +151,7 @@ export async function saveUserToFirestore(
     role?: UserRole;
     referralCodeUsed?: string;
     authProvider?: "email" | "google";
+    emailVerified?: boolean;
   }
 ): Promise<UserProfile> {
   const userRef = doc(db, "users", fbUser.uid);
@@ -233,7 +234,9 @@ export async function saveUserToFirestore(
     role,
     avatarInitials: initials || "WP",
     photoURL: fbUser.photoURL || existingData.photoURL || undefined,
-    emailVerified: Boolean(fbUser.emailVerified),
+    emailVerified:
+      extra?.emailVerified ??
+      Boolean(fbUser.emailVerified || existingData.emailVerified),
     authProvider:
       extra?.authProvider ||
       existingData.authProvider ||
@@ -439,6 +442,8 @@ export async function createAdminAccountInFirebase(params: {
     phone: params.phone,
     role: targetRole,
     authProvider: "email",
+    // Admin-created accounts are trusted — mark email verified automatically.
+    emailVerified: true,
   });
 
   // Sign out secondary auth instance cleanly
