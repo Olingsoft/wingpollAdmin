@@ -2543,10 +2543,10 @@ export default function AdminDashboardPage() {
                             {u.mpesaNumber || u.phone || "—"}
                           </td>
                           <td className="py-3.5 px-4 font-bold text-[#16A34A]">
-                            KSh {u.availableBalance.toLocaleString()}
+                            KSh {(u.availableBalance || 0).toLocaleString()}
                           </td>
                           <td className="py-3.5 px-4 font-semibold text-slate-800">
-                            KSh {u.totalEarnings.toLocaleString()}
+                            KSh {(u.totalEarnings || 0).toLocaleString()}
                           </td>
                           <td className="py-3.5 px-4 whitespace-nowrap">
                             {u.sessionRate ? (
