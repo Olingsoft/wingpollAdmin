@@ -239,6 +239,7 @@ export default function AdminDashboardPage() {
   );
   const [chatReply, setChatReply] = useState("");
   const [chatSending, setChatSending] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
   const [userSearch, setUserSearch] = useState("");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userApprovalToast, setUserApprovalToast] = useState<string | null>(
@@ -542,7 +543,7 @@ export default function AdminDashboardPage() {
 
   // Platform Settings State
   const [minWithdrawalSetting, setMinWithdrawalSetting] = useState(300);
-  const [referralBonusSetting, setReferralBonusSetting] = useState(50);
+  const [referralBonusSetting, setReferralBonusSetting] = useState(20);
   const [settingsSaved, setSettingsSaved] = useState(false);
 
   // Overview Computed Metrics
@@ -679,9 +680,16 @@ export default function AdminDashboardPage() {
     };
 
     setChatSending(true);
+    setChatError(null);
     setChatReply("");
     setChatMessages((prev) => [...prev, msg]);
-    await sendChatMessageToFirestore(msg);
+    try {
+      await sendChatMessageToFirestore(msg);
+    } catch {
+      setChatMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      setChatReply(text);
+      setChatError("Reply failed to send. Please try again.");
+    }
     setChatSending(false);
   };
   const pendingWithdrawalsCount = withdrawals.filter(
@@ -2323,6 +2331,13 @@ export default function AdminDashboardPage() {
                         })}
                       </div>
 
+                      {chatError && (
+                        <div className="px-3.5 pt-3">
+                          <p className="text-[11px] font-semibold text-red-600 bg-red-50 border border-red-200 rounded-md px-3 py-1.5">
+                            {chatError}
+                          </p>
+                        </div>
+                      )}
                       <form
                         onSubmit={handleSendChatReply}
                         className="border-t border-slate-100 p-3.5 flex items-end gap-2"
@@ -2595,7 +2610,7 @@ export default function AdminDashboardPage() {
                                     setOpenUserMenuId(null);
                                     setUserApprovalToast(
                                       u.referredByCode
-                                        ? `Activated ${u.name}'s account & granted KSh 50 referral bonus to referrer (${u.referredByCode})!`
+                                        ? `Activated ${u.name}'s account & granted KSh 20 referral bonus to referrer (${u.referredByCode})!`
                                         : `Activated ${u.name}'s earner account! They can now access tasks.`
                                     );
                                   }}
@@ -2921,7 +2936,7 @@ export default function AdminDashboardPage() {
                               await approveUserAccount(selectedActionUser.id);
                               setUserApprovalToast(
                                 selectedActionUser.referredByCode
-                                  ? `Activated ${selectedActionUser.name}'s account & granted KSh 50 referral bonus to referrer (${selectedActionUser.referredByCode})!`
+                                  ? `Activated ${selectedActionUser.name}'s account & granted KSh 20 referral bonus to referrer (${selectedActionUser.referredByCode})!`
                                   : `Activated ${selectedActionUser.name}'s earner account! They can now access tasks.`
                               );
                             }}
@@ -4175,7 +4190,7 @@ export default function AdminDashboardPage() {
                   Referral Program Management
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Monitor referral invitations, account approvals, and KSh 50
+                  Monitor referral invitations, account approvals, and KSh 20
                   commission payouts.
                 </p>
               </div>
@@ -4238,7 +4253,7 @@ export default function AdminDashboardPage() {
                                   }
                                   className="px-3 py-1.5 text-xs font-semibold bg-[#16A34A] hover:bg-[#15803d] text-white rounded cursor-pointer"
                                 >
-                                  Grant KSh 50 Bonus
+                                  Grant KSh 20 Bonus
                                 </button>
                               )}
                             </td>

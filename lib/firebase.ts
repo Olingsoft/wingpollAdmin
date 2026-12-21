@@ -871,12 +871,12 @@ export async function linkReferralOnRegistration(
 }
 
 /**
- * Reliably grant the referral reward (default KSh 50) to the referrer's Firestore account
+ * Reliably grant the referral reward (default KSh 20) to the referrer's Firestore account
  * when a referred user is approved by Admin (or completes a task), ensuring it is paid once.
  */
 export async function grantReferralRewardInFirestore(
   referredUserId: string,
-  bonusAmount = 50,
+  bonusAmount = 20,
   incrementTaskCount = false
 ): Promise<{
   referrerId: string;
@@ -1297,12 +1297,8 @@ export async function deleteDownloadFromFirestore(downloadId: string) {
  * Chat messages collection helpers (earner <-> admin support chat)
  */
 export async function sendChatMessageToFirestore(msg: ChatMessage) {
-  try {
-    const cleanMsg = JSON.parse(JSON.stringify(msg));
-    await setDoc(doc(db, "chat_messages", msg.id), cleanMsg, { merge: true });
-  } catch (err) {
-    console.warn("Firestore sendChatMessageToFirestore warning:", err);
-  }
+  const cleanMsg = JSON.parse(JSON.stringify(msg));
+  await setDoc(doc(db, "chat_messages", msg.id), cleanMsg, { merge: true });
 }
 
 export async function fetchChatMessagesForUserFromFirestore(
@@ -1319,7 +1315,8 @@ export async function fetchChatMessagesForUserFromFirestore(
       list.push(docSnap.data() as ChatMessage);
     });
     return list;
-  } catch {
+  } catch (err) {
+    console.warn("Firestore fetchChatMessagesForUser warning:", err);
     return [];
   }
 }
@@ -1334,7 +1331,8 @@ export async function fetchAllChatMessagesFromFirestore(): Promise<
       list.push(docSnap.data() as ChatMessage);
     });
     return list;
-  } catch {
+  } catch (err) {
+    console.warn("Firestore fetchAllChatMessages warning:", err);
     return [];
   }
 }
