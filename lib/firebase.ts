@@ -63,7 +63,7 @@ export const BOOTSTRAP_ADMIN_EMAILS = (
 // The Trigger Email extension must be configured with matching SMTP credentials
 // (e.g. Yahoo SMTP + app password) for these messages to actually send.
 export const WINGPOLL_EMAIL_FROM_ADDRESS =
-  process.env.NEXT_PUBLIC_EMAIL_FROM_ADDRESS || "wingpoll.info@yahoo.com";
+  process.env.NEXT_PUBLIC_EMAIL_FROM_ADDRESS || "wingpollteam@yahoo.com";
 export const WINGPOLL_EMAIL_FROM =
   process.env.NEXT_PUBLIC_EMAIL_FROM ||
   `WingPoll <${WINGPOLL_EMAIL_FROM_ADDRESS}>`;
