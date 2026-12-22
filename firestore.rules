@@ -1,0 +1,236 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userDoc() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+    function isBootstrapAdmin() {
+      return request.auth.token.email == 'support@wingpoll.co.ke';
+    }
+    // Super Admin: role == 'admin' only
+    function isSuperAdmin() {
+      return signedIn()
+        && exists(userDoc())
+        && 'role' in get(userDoc()).data
+        && get(userDoc()).data.role == 'admin';
+    }
+    // Admin console access: 'admin' or 'agent-admin'
+    function isAdmin() {
+      return signedIn()
+        && exists(userDoc())
+        && 'role' in get(userDoc()).data
+        && get(userDoc()).data.role in ['admin', 'agent-admin'];
+    }
+
+    // ---------- users ----------
+    match /users/{userId} {
+      // Directory read stays open: referral-code lookup and the admin
+      // consoles query the whole collection. NOTE: this exposes profile
+      // fields (email, phone, balances) to any signed-in user.
+      allow read: if signedIn();
+
+      // Self-registration may only create role 'user' (bootstrap email
+      // excepted). Admins may create other accounts but can never create
+      // a doc with role 'admin' unless they are Super Admin themselves.
+      allow create: if isSuperAdmin()
+        || (isAdmin()
+            && request.auth.uid != userId
+            && (!('role' in request.resource.data)
+                || request.resource.data.role != 'admin'))
+        || (request.auth.uid == userId
+            && (!('role' in request.resource.data)
+                || request.resource.data.role == 'user'
+                || isBootstrapAdmin()));
+
+      // Super Admin: full control.
+      // Admin/Agent-Admin: may update others but never an admin doc, and
+      //   can never grant role 'admin'.
+      // Own doc: role/status/agent-assignment are frozen; emailVerified
+      //   may only flip to true. Balances stay writable because the
+      //   earner app credits them client-side (see notes below).
+      // Other docs: regular users may only touch referral-link fields
+      //   (needed when a new earner increments the referrer's counter).
+      allow update: if isSuperAdmin()
+        || (isAdmin()
+            && request.auth.uid != userId
+            && (!('role' in resource.data) || resource.data.role != 'admin')
+            && (!('role' in request.resource.data)
+                || request.resource.data.role != 'admin'))
+        || (request.auth.uid == userId && isBootstrapAdmin())
+        || (request.auth.uid == userId
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['role', 'status', 'assignedAgentId',
+                          'assignedAgentName', 'assignedAgentEmail',
+                          'assignedAgentRole'])
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                 .hasAny(['emailVerified'])
+                || request.resource.data.emailVerified == true))
+        || (signedIn()
+            && request.auth.uid != userId
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['totalReferrals', 'referralRewardPaid',
+                           'referredByUserId', 'referredByCode']));
+
+      allow delete: if isSuperAdmin();
+    }
+
+    // Transactional email queue (Trigger Email extension)
+    match /mail/{mailId} {
+      allow create: if isSuperAdmin();
+      allow read, update, delete: if false;
+    }
+
+    // ---------- admin-managed collections ----------
+    match /tasks/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      // Earners may only adjust availableSlots (submit/cancel a task),
+      // bounded by 0..totalSlots.
+      allow update: if isAdmin()
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['availableSlots'])
+            && request.resource.data.availableSlots is int
+            && request.resource.data.availableSlots >= 0
+            && (!('totalSlots' in resource.data)
+                || request.resource.data.availableSlots
+                   <= resource.data.totalSlots));
+    }
+
+    match /submissions/{id} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      // Earners create their own submissions as 'Pending Review', and the
+      // reward must match the task's current reward.
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'Pending Review'
+        && request.resource.data.reward
+           == get(/databases/$(database)/documents/tasks/$(request.resource.data.taskId))
+                .data.reward;
+      // Owners can resubmit while not Approved, but can only ever set
+      // status back to 'Pending Review' — never self-approve — and cannot
+      // change the reward or owner.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.userId == request.auth.uid
+            && resource.data.status != 'Approved'
+            && request.resource.data.status == 'Pending Review'
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.reward == resource.data.reward);
+      allow delete: if isAdmin()
+        || (signedIn()
+            && resource.data.userId == request.auth.uid
+            && resource.data.status != 'Approved');
+    }
+
+    match /withdrawals/{id} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      // Earners create their own pending withdrawal requests only.
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'Processing'
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0;
+      // Only admins process withdrawals.
+      allow update, delete: if isAdmin();
+    }
+
+    match /transactions/{id} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      // Ledger entries are written by the earner for their own activity
+      // (task rewards are written by admins on approval). Reads stay
+      // scoped to the owner.
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.userId == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /referrals/{id} {
+      allow read: if isAdmin()
+        || (signedIn()
+            && (resource.data.referrerId == request.auth.uid
+                || resource.data.referredUserId == request.auth.uid));
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.referredUserId == request.auth.uid);
+      allow update: if isAdmin()
+        || (signedIn()
+            && (resource.data.referrerId == request.auth.uid
+                || resource.data.referredUserId == request.auth.uid
+                || request.resource.data.referredUserId == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
+    match /notifications/{id} {
+      // UserId-less notifications are broadcasts readable by everyone.
+      allow read: if isAdmin()
+        || !('userId' in resource.data)
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.userId == request.auth.uid);
+      // Owners may only flip the read flag; admins manage all.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.userId == request.auth.uid
+            && request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['read']));
+      allow delete: if isAdmin();
+    }
+
+    match /ads/{id} {
+      allow read: if signedIn();
+      allow create, delete: if isAdmin();
+      // Earners may only bump click/impression counters.
+      allow update: if isAdmin()
+        || (signedIn()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['clicks', 'impressions']));
+    }
+
+    match /downloads/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---------- chat (earner <-> admin messaging) ----------
+    match /chat_messages/{id} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.threadId == request.auth.uid);
+      // Users can only post as themselves into their own thread;
+      // admins/agent-admins can post into any thread.
+      allow create: if isAdmin()
+        || (signedIn()
+            && request.resource.data.senderRole == 'user'
+            && request.resource.data.threadId == request.auth.uid
+            && request.resource.data.userId == request.auth.uid);
+      // Owners may only mark messages read; admins manage all.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.threadId == request.auth.uid
+            && request.resource.data.diff(resource.data)
+                 .affectedKeys().hasOnly(['read']));
+      allow delete: if isAdmin();
+    }
+
+    // ---------- desktop app ----------
+    match /desktop_sessions/{id} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow read, update: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{doc} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+  }
+}
