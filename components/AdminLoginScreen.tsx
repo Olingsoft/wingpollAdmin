@@ -12,6 +12,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
 import {
@@ -33,7 +34,13 @@ type LoginFormValues = z.infer<typeof loginSchema>;
 
 export function AdminLoginScreen() {
   const router = useRouter();
-  const { firebaseUser, authLoading, updateUserProfile } = useApp();
+  const {
+    firebaseUser,
+    authLoading,
+    user,
+    updateUserProfile,
+    logoutUser,
+  } = useApp();
   const [authError, setAuthError] = useState<string | null>(null);
   const [isEmailLoading, setIsEmailLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -50,10 +57,25 @@ export function AdminLoginScreen() {
     },
   });
 
+  const isPrivilegedRole = (role?: string) =>
+    role === "admin" || role === "agent-admin";
+
+  const consolePathFor = (role?: string) =>
+    role === "agent-admin" ? "/agent-admin" : "/admin";
+
   useEffect(() => {
     if (authLoading || !firebaseUser) return;
-    router.replace("/admin");
-  }, [authLoading, firebaseUser, router]);
+    if (isPrivilegedRole(user.role)) {
+      router.replace(consolePathFor(user.role));
+    }
+  }, [authLoading, firebaseUser, user.role, router]);
+
+  const rejectNonAdmin = async (profileRole?: string) => {
+    await logoutUser();
+    setAuthError(
+      `This account${profileRole ? ` (role: ${profileRole})` : ""} does not have admin access. Please sign in with an Admin or Agent Admin account.`
+    );
+  };
 
   const onSubmit = async (data: LoginFormValues) => {
     setAuthError(null);
@@ -61,8 +83,12 @@ export function AdminLoginScreen() {
     try {
       const fbUser = await loginWithEmail(data.email, data.password);
       const savedProfile = await saveUserToFirestore(fbUser);
+      if (!isPrivilegedRole(savedProfile.role)) {
+        await rejectNonAdmin(savedProfile.role);
+        return;
+      }
       updateUserProfile(savedProfile);
-      router.push("/admin");
+      router.push(consolePathFor(savedProfile.role));
     } catch (error) {
       setAuthError(getFirebaseAuthErrorMessage(error));
     } finally {
@@ -78,8 +104,12 @@ export function AdminLoginScreen() {
       const savedProfile = await saveUserToFirestore(fbUser, {
         authProvider: "google",
       });
+      if (!isPrivilegedRole(savedProfile.role)) {
+        await rejectNonAdmin(savedProfile.role);
+        return;
+      }
       updateUserProfile(savedProfile);
-      router.push("/admin");
+      router.push(consolePathFor(savedProfile.role));
     } catch (error) {
       setAuthError(getFirebaseAuthErrorMessage(error));
     } finally {
@@ -92,7 +122,45 @@ export function AdminLoginScreen() {
   }
 
   if (firebaseUser) {
-    return <WingPollLoader message="Redirecting to Console..." />;
+    if (isPrivilegedRole(user.role)) {
+      return <WingPollLoader message="Redirecting to Console..." />;
+    }
+    return (
+      <div
+        className="relative min-h-screen flex items-center justify-center py-12 px-4 sm:px-6 bg-cover bg-center bg-no-repeat"
+        style={{ backgroundImage: "url('/hero-bg.jpg')" }}
+      >
+        <div className="absolute inset-0 bg-slate-950/75" />
+        <div className="relative z-10 max-w-md w-full bg-white border border-slate-200 rounded-lg p-8 shadow-lg text-center space-y-4">
+          <div className="w-12 h-12 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <h1 className="text-lg font-bold text-slate-900">
+            Admin Access Required
+          </h1>
+          <p className="text-xs text-slate-600 leading-relaxed">
+            You are signed in as{" "}
+            <strong className="text-slate-800">
+              {user.email || firebaseUser.email}
+            </strong>{" "}
+            with role{" "}
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[11px]">
+              {user.role || "user"}
+            </span>
+            . This portal is restricted to Admin and Agent Admin accounts.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              void logoutUser();
+            }}
+            className="w-full py-2.5 px-4 bg-[#16A34A] hover:bg-[#15803d] text-white text-xs font-semibold rounded-md transition-colors cursor-pointer"
+          >
+            Sign Out and Use a Different Account
+          </button>
+        </div>
+      </div>
+    );
   }
 
   return (

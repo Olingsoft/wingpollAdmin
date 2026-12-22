@@ -69,7 +69,7 @@ function AdminUserDetailContent() {
     );
   }
 
-  const canView = user.role === "admin" || user.role === "agent-admin";
+  const canView = user.role === "admin";
 
   if (!firebaseUser || !canView) {
     return (

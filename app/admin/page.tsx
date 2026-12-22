@@ -1055,10 +1055,9 @@ export default function AdminDashboardPage() {
     );
   }
 
-  // 3. Check admin role — signed-in users without an admin role must not
-  // see the console (review/submission pages enforce this too)
-  const hasAdminAccess =
-    user.role === "admin" || user.role === "agent-admin";
+  // 3. Check admin role — only Super Admins get the full console.
+  // Agent Admins use the limited /agent-admin portal instead.
+  const hasAdminAccess = user.role === "admin";
   if (!hasAdminAccess) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-4">
@@ -1083,12 +1082,20 @@ export default function AdminDashboardPage() {
               <code className="font-mono text-[#14532D] font-semibold">
                 admin
               </code>{" "}
-              or{" "}
-              <code className="font-mono text-[#14532D] font-semibold">
-                agent-admin
-              </code>{" "}
               role can use this console.
             </p>
+            {user.role === "agent-admin" && (
+              <p className="text-xs text-slate-500">
+                Agent Admins should use the{" "}
+                <Link
+                  href="/agent-admin"
+                  className="font-semibold text-[#16A34A] hover:underline"
+                >
+                  Agent Admin portal
+                </Link>{" "}
+                instead.
+              </p>
+            )}
           </div>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2">
             <button
