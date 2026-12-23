@@ -82,6 +82,7 @@ import { AdvertisementBanner } from "@/components/AdvertisementBanner";
 import { TransactionTable } from "@/components/TransactionTable";
 import { EarningsChart } from "@/components/EarningsChart";
 import { AdminEmailTab } from "@/components/AdminEmailTab";
+import { SiteControls } from "@/components/SiteControls";
 
 // Suggested desktop online-presence rates (USD/hour) per rate tier.
 const TIER_ONLINE_RATES: Record<string, number> = {
@@ -4802,6 +4803,7 @@ export default function AdminDashboardPage() {
 
           {/* 11. SETTINGS */}
           {activeTab === "settings" && (
+            <div className="space-y-6">
             <div className="bg-white border border-slate-200 rounded-lg p-6 max-w-xl space-y-4">
               <h2 className="text-base font-bold text-slate-900">
                 Platform Rules & Payout Configuration
@@ -4849,6 +4851,10 @@ export default function AdminDashboardPage() {
                   Save Configuration
                 </button>
               </div>
+            </div>
+
+            {/* Site announcement + maintenance mode controls */}
+            <SiteControls />
             </div>
           )}
         </main>

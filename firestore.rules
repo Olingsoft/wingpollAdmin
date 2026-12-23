@@ -228,8 +228,11 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    match /settings/{doc} {
-      allow read: if signedIn();
+    match /settings/{settingId} {
+      // Public reads for the announcement banner + maintenance flag so
+      // logged-out visitors see them too; everything else needs sign-in.
+      allow read: if signedIn()
+        || settingId in ['announcement', 'maintenance'];
       allow write: if isAdmin();
     }
   }

@@ -319,6 +319,18 @@ export interface SoftwareDownload {
   uploadedBy?: string;
 }
 
+export interface SiteAnnouncement {
+  message: string;
+  active: boolean;
+  updatedAt?: string;
+}
+
+export interface MaintenanceSettings {
+  enabled: boolean;
+  message: string;
+  updatedAt?: string;
+}
+
 export type ChatSenderRole = "user" | "admin" | "agent-admin";
 
 export interface ChatMessage {

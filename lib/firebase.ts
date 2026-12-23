@@ -33,8 +33,10 @@ import {
   ChatMessage,
   DesktopAdsConfig,
   DesktopSession,
+  MaintenanceSettings,
   NotificationItem,
   ReferralRecord,
+  SiteAnnouncement,
   SoftwareDownload,
   Submission,
   Task,
@@ -400,6 +402,71 @@ export async function saveDesktopAdsConfig(config: DesktopAdsConfig) {
     });
   } catch (err) {
     console.warn("Firestore saveDesktopAdsConfig warning:", err);
+  }
+}
+
+/**
+ * Site announcement banner + maintenance mode.
+ * Docs: `settings/announcement`, `settings/maintenance` — read publicly
+ * by the earner portal, writable only by admins (see firestore.rules).
+ */
+export async function fetchSiteAnnouncement(): Promise<SiteAnnouncement> {
+  try {
+    const snap = await getDoc(doc(db, "settings", "announcement"));
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        message: String(data.message ?? ""),
+        active: Boolean(data.active),
+        updatedAt: data.updatedAt,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return { message: "", active: false };
+}
+
+export async function saveSiteAnnouncement(data: SiteAnnouncement) {
+  try {
+    await setDoc(
+      doc(db, "settings", "announcement"),
+      { ...JSON.parse(JSON.stringify(data)), updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn("Firestore saveSiteAnnouncement warning:", err);
+    throw err;
+  }
+}
+
+export async function fetchMaintenanceSettings(): Promise<MaintenanceSettings> {
+  try {
+    const snap = await getDoc(doc(db, "settings", "maintenance"));
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        enabled: Boolean(data.enabled),
+        message: String(data.message ?? ""),
+        updatedAt: data.updatedAt,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return { enabled: false, message: "" };
+}
+
+export async function saveMaintenanceSettings(data: MaintenanceSettings) {
+  try {
+    await setDoc(
+      doc(db, "settings", "maintenance"),
+      { ...JSON.parse(JSON.stringify(data)), updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn("Firestore saveMaintenanceSettings warning:", err);
+    throw err;
   }
 }
 
