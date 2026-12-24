@@ -570,6 +570,58 @@ export async function grantTaskRewardToUserInFirestore(
   }
 }
 
+/**
+ * Reverse a task submission's balance impact in Firestore by reading the
+ * earner's latest user document and deducting the reward. Mirrors
+ * grantTaskRewardToUserInFirestore — used when an admin removes a
+ * submission from the user detail page.
+ */
+export async function deductTaskSubmissionFromUserInFirestore(
+  userId: string,
+  reward: number,
+  wasPending = false,
+  wasApproved = false
+): Promise<Partial<UserProfile> | null> {
+  if (!userId) return null;
+  try {
+    const userRef = doc(db, "users", userId);
+    const snap = await getDoc(userRef);
+    const data = snap.exists() ? (snap.data() as Partial<UserProfile>) : {};
+
+    const updatedFields: Partial<UserProfile> = wasApproved
+      ? {
+          availableBalance: Math.max(
+            0,
+            Number(data.availableBalance ?? 0) - reward
+          ),
+          totalEarnings: Math.max(
+            0,
+            Number(data.totalEarnings ?? 0) - reward
+          ),
+          taskEarnings: Math.max(0, Number(data.taskEarnings ?? 0) - reward),
+          completedTasks: Math.max(0, Number(data.completedTasks ?? 0) - 1),
+        }
+      : wasPending
+      ? {
+          pendingEarnings: Math.max(
+            0,
+            Number(data.pendingEarnings ?? 0) - reward
+          ),
+        }
+      : {};
+
+    if (Object.keys(updatedFields).length === 0) return {};
+    await setDoc(userRef, updatedFields, { merge: true });
+    return updatedFields;
+  } catch (err) {
+    console.warn(
+      "Firestore deductTaskSubmissionFromUserInFirestore warning:",
+      err
+    );
+    return null;
+  }
+}
+
 export async function adjustUserPendingEarningsInFirestore(
   userId: string,
   delta: number

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense } from "react";
+import React, { Suspense, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import {
@@ -16,6 +16,7 @@ import {
   Phone,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   User,
   Users,
   Wallet,
@@ -23,6 +24,7 @@ import {
 import { useApp } from "@/context/AppContext";
 import { StatusBadge } from "@/components/StatusBadge";
 import { TransactionTable } from "@/components/TransactionTable";
+import type { Submission } from "@/lib/types";
 
 // submittedAt/requestedAt are locale strings like "21/12/2026, 19:30" — parse
 // explicitly because lexicographic/Date parsing would misread day/month order.
@@ -52,7 +54,10 @@ function AdminUserDetailContent() {
     withdrawals,
     transactions,
     logoutUser,
+    deleteSubmission,
   } = useApp();
+
+  const [removingSubId, setRemovingSubId] = useState<string | null>(null);
 
   const targetUser = allUsers.find((u) => u.id === params.id);
 
@@ -192,6 +197,28 @@ function AdminUserDetailContent() {
       accent: "text-slate-800",
     },
   ];
+
+  const handleRemoveSubmission = async (s: Submission) => {
+    const balanceNote =
+      s.status === "Approved"
+        ? ` This will reverse the KSh ${s.reward.toLocaleString()} reward from their available balance, total/task earnings and completed task count, and add a reversal entry to their ledger.`
+        : s.status === "Pending Review"
+          ? ` This will deduct KSh ${s.reward.toLocaleString()} from their pending earnings.`
+          : "";
+    if (
+      !window.confirm(
+        `Remove submission #${s.id} for "${s.taskTitle}"?${balanceNote}`
+      )
+    ) {
+      return;
+    }
+    setRemovingSubId(s.id);
+    try {
+      await deleteSubmission(s.id);
+    } finally {
+      setRemovingSubId(null);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
@@ -422,12 +449,28 @@ function AdminUserDetailContent() {
                           <StatusBadge status={s.status} />
                         </td>
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <Link
-                            href={`/admin/submissions/${s.id}`}
-                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#16A34A] hover:bg-[#15803d] text-white"
-                          >
-                            Review
-                          </Link>
+                          <div className="inline-flex items-center gap-1.5">
+                            <Link
+                              href={`/admin/submissions/${s.id}`}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold rounded-md bg-[#16A34A] hover:bg-[#15803d] text-white"
+                            >
+                              Review
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveSubmission(s)}
+                              disabled={removingSubId === s.id}
+                              title="Remove submission and reverse balance"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-md bg-white border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                            >
+                              {removingSubId === s.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Trash2 className="w-3.5 h-3.5" />
+                              )}
+                              <span>Remove</span>
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))

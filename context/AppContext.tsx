@@ -21,6 +21,7 @@ import {
   adjustUserPendingEarningsInFirestore,
   auth,
   createAdminAccountInFirebase,
+  deductTaskSubmissionFromUserInFirestore,
   deleteAdFromFirestore,
   deleteSubmissionFromFirestore,
   deleteTaskFromFirestore,
@@ -103,6 +104,7 @@ interface AppContextType {
     status: SubmissionStatus,
     feedback?: string
   ) => void;
+  deleteSubmission: (submissionId: string) => Promise<void>;
   processWithdrawal: (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -771,6 +773,132 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // Admin: permanently remove a submission and cascade the balance impact.
+  // Pending Review submissions had their reward sitting in pendingEarnings;
+  // Approved submissions had already credited availableBalance,
+  // totalEarnings, taskEarnings and completedTasks — all of which are
+  // reversed here (rejected / revision-required hold no balance).
+  const deleteSubmission = async (submissionId: string) => {
+    const target = submissions.find((s) => s.id === submissionId);
+    if (!target) return;
+
+    const wasPending = target.status === "Pending Review";
+    const wasApproved = target.status === "Approved";
+
+    // Return the task slot, mirroring cancelSubmission
+    setTasks((prev) =>
+      prev.map((t) => {
+        if (t.id === target.taskId) {
+          const updatedTask = {
+            ...t,
+            availableSlots: Math.min(t.totalSlots, t.availableSlots + 1),
+          };
+          saveTaskToFirestore(updatedTask);
+          return updatedTask;
+        }
+        return t;
+      })
+    );
+
+    // Reverse the balance in Firestore against the latest user document
+    const firestoreFields = await deductTaskSubmissionFromUserInFirestore(
+      target.userId,
+      target.reward,
+      wasPending,
+      wasApproved
+    );
+
+    const earner = allUsers.find((u) => u.id === target.userId);
+    const localFields: Partial<UserProfile> = wasApproved
+      ? {
+          availableBalance: Math.max(
+            0,
+            (earner?.availableBalance ?? 0) - target.reward
+          ),
+          totalEarnings: Math.max(
+            0,
+            (earner?.totalEarnings ?? 0) - target.reward
+          ),
+          taskEarnings: Math.max(
+            0,
+            (earner?.taskEarnings ?? 0) - target.reward
+          ),
+          completedTasks: Math.max(0, (earner?.completedTasks ?? 0) - 1),
+        }
+      : wasPending
+      ? {
+          pendingEarnings: Math.max(
+            0,
+            (earner?.pendingEarnings ?? 0) - target.reward
+          ),
+        }
+      : {};
+
+    const mergedFields = { ...localFields, ...(firestoreFields ?? {}) };
+    if (Object.keys(mergedFields).length > 0) {
+      setAllUsers((prev) =>
+        prev.map((u) =>
+          u.id === target.userId ? { ...u, ...mergedFields } : u
+        )
+      );
+      if (target.userId === user.id) {
+        setUser((prev) => ({ ...prev, ...mergedFields }));
+      }
+    }
+
+    setSubmissions((prev) => prev.filter((s) => s.id !== submissionId));
+    deleteSubmissionFromFirestore(submissionId);
+
+    // Ledger reversal entry so the removed reward is auditable
+    if (wasApproved) {
+      const revTxn: Transaction = {
+        id: `txn-revsub-${Date.now().toString().slice(-5)}`,
+        userId: target.userId,
+        reference: `REV-${target.id}`,
+        date: new Date().toISOString().slice(0, 10),
+        description: `Reversal: Admin removed submission for '${target.taskTitle}'`,
+        amount: -target.reward,
+        type: "Task Reward",
+        status: "Completed",
+      };
+      setTransactions((prev) => [revTxn, ...prev]);
+      saveTransactionToFirestore(revTxn);
+    }
+
+    // Approval had incremented the referral record's task count — roll it back
+    if (wasApproved) {
+      const refRecord = referrals.find(
+        (r) => r.referredUserId === target.userId
+      );
+      if (refRecord && refRecord.tasksCompleted > 0) {
+        const updatedRecord: ReferralRecord = {
+          ...refRecord,
+          tasksCompleted: refRecord.tasksCompleted - 1,
+        };
+        setReferrals((prev) =>
+          prev.map((r) => (r.id === refRecord.id ? updatedRecord : r))
+        );
+        saveReferralToFirestore(updatedRecord);
+      }
+    }
+
+    const newNotif: NotificationItem = {
+      id: `notif-${Date.now()}`,
+      userId: target.userId,
+      title: "Submission Removed by Admin",
+      message: wasApproved
+        ? `Admin removed your approved submission for '${target.taskTitle}' and reversed the KSh ${target.reward.toLocaleString()} reward.`
+        : wasPending
+        ? `Admin removed your pending submission for '${target.taskTitle}' and deducted KSh ${target.reward.toLocaleString()} from your pending earnings.`
+        : `Admin removed your submission for '${target.taskTitle}'.`,
+      time: formatNowTimestamp(),
+      read: false,
+      type: "submission",
+    };
+    setNotifications((prev) => [newNotif, ...prev]);
+    saveNotificationToFirestore(newNotif);
+  };
+
   const processWithdrawal = (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -1307,6 +1435,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteTask,
         toggleTaskActive,
         reviewSubmission,
+        deleteSubmission,
         processWithdrawal,
         createAd,
         toggleAdActive,
