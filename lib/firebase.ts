@@ -158,17 +158,57 @@ export async function saveUserToFirestore(
 ): Promise<UserProfile> {
   const userRef = doc(db, "users", fbUser.uid);
   let existingData: Partial<UserProfile> = {};
+  let userDocExists = false;
   let userDocReadFailed = false;
 
   try {
     const snap = await getDoc(userRef);
-    if (snap.exists()) {
+    userDocExists = snap.exists();
+    if (userDocExists) {
       existingData = snap.data() as Partial<UserProfile>;
     }
   } catch {
     // Proceed even if offline — but flag it so we don't overwrite the
     // existing document with defaulted values below.
     userDocReadFailed = true;
+  }
+
+  // Account-linking fallback: Firebase issues a different UID per provider,
+  // so an admin who registered with email/password but signs in with Google
+  // (or vice versa) lands on a users/{uid} doc that doesn't exist — and
+  // would be demoted to role "user". When the UID doc is missing,
+  // unreadable, or has no role, inherit identity fields from an existing
+  // user doc with the same email so privileged accounts aren't locked out.
+  const needsIdentityFallback =
+    userDocReadFailed || !userDocExists || !existingData.role;
+  if (needsIdentityFallback && fbUser.email) {
+    try {
+      const emailMatch = (await fetchAllUsersFromFirestore()).find(
+        (u) =>
+          u.id !== fbUser.uid &&
+          u.email?.toLowerCase() === fbUser.email!.toLowerCase()
+      );
+      if (emailMatch) {
+        existingData = {
+          ...existingData,
+          role: existingData.role ?? emailMatch.role,
+          status: existingData.status ?? emailMatch.status,
+          referralCode: existingData.referralCode ?? emailMatch.referralCode,
+          phone: existingData.phone ?? emailMatch.phone,
+          mpesaNumber: existingData.mpesaNumber ?? emailMatch.mpesaNumber,
+          emailVerified:
+            existingData.emailVerified ?? emailMatch.emailVerified,
+          referredByCode:
+            existingData.referredByCode ?? emailMatch.referredByCode,
+          referredByUserId:
+            existingData.referredByUserId ?? emailMatch.referredByUserId,
+          referralRewardPaid:
+            existingData.referralRewardPaid ?? emailMatch.referralRewardPaid,
+        };
+      }
+    } catch {
+      // Ignore — fall through to defaults
+    }
   }
 
   const displayName =
