@@ -2622,13 +2622,25 @@ export default function AdminDashboardPage() {
           {activeTab === "messages" && (
             <div className="space-y-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Earner Messages
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Conversations between earners and the admin team. Select a
-                  conversation to read and reply.
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Earner Messages
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Conversations between earners and the admin team. Select a
+                      conversation to read and reply.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setBroadcastOpen(true)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803d] rounded-md cursor-pointer"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Message All Users ({broadcastTargets.length})</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
