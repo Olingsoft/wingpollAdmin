@@ -55,11 +55,16 @@ function AdminUserDetailContent() {
     transactions,
     logoutUser,
     deleteSubmission,
+    deleteSubmissions,
     deletePendingSubmissionsForUser,
   } = useApp();
 
   const [removingSubId, setRemovingSubId] = useState<string | null>(null);
   const [clearingPending, setClearingPending] = useState(false);
+  const [bulkDeleteStatus, setBulkDeleteStatus] = useState<
+    "pending" | "approved" | "rejected"
+  >("pending");
+  const [clearingByStatus, setClearingByStatus] = useState(false);
 
   const targetUser = allUsers.find((u) => u.id === params.id);
 
@@ -244,6 +249,49 @@ function AdminUserDetailContent() {
       await deletePendingSubmissionsForUser(targetUser.id);
     } finally {
       setClearingPending(false);
+    }
+  };
+
+  const statusMatches = (s: (typeof userSubs)[number]) =>
+    bulkDeleteStatus === "pending"
+      ? s.status === "Pending Review"
+      : bulkDeleteStatus === "approved"
+      ? s.status === "Approved"
+      : s.status === "Rejected" || s.status === "Revision Required";
+
+  const bulkDeleteSubs = userSubs.filter(statusMatches);
+  const bulkDeleteRewardTotal = bulkDeleteSubs.reduce(
+    (sum, s) => sum + s.reward,
+    0
+  );
+
+  const handleDeleteByStatus = async () => {
+    const label =
+      bulkDeleteStatus === "pending"
+        ? "pending review"
+        : bulkDeleteStatus === "approved"
+        ? "approved"
+        : "rejected/revision";
+    const balanceNote =
+      bulkDeleteStatus === "pending"
+        ? `deduct KSh ${bulkDeleteRewardTotal.toLocaleString()} from pending earnings`
+        : bulkDeleteStatus === "approved"
+        ? `reverse KSh ${bulkDeleteRewardTotal.toLocaleString()} from available/total earnings`
+        : "remove the submissions (no balance change)";
+    if (
+      !window.confirm(
+        `Delete ALL ${bulkDeleteSubs.length} ${label} submission${
+          bulkDeleteSubs.length === 1 ? "" : "s"
+        } for ${targetUser.name}? This will ${balanceNote} and cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setClearingByStatus(true);
+    try {
+      await deleteSubmissions(bulkDeleteSubs.map((s) => s.id));
+    } finally {
+      setClearingByStatus(false);
     }
   };
 
@@ -433,23 +481,38 @@ function AdminUserDetailContent() {
               <h2 className="text-sm font-bold text-slate-900">
                 Task Submissions ({userSubs.length})
               </h2>
-              {pendingSubCount > 0 && (
-                <button
-                  type="button"
-                  onClick={handleClearPendingSubmissions}
-                  disabled={clearingPending}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-white border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {clearingPending ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    Remove all pending ({pendingSubCount} • KSh{" "}
-                    {pendingSubRewardTotal.toLocaleString()})
-                  </span>
-                </button>
+              {userSubs.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={bulkDeleteStatus}
+                    onChange={(e) =>
+                      setBulkDeleteStatus(
+                        e.target.value as "pending" | "approved" | "rejected"
+                      )
+                    }
+                    className="px-2 py-1.5 text-[11px] font-semibold bg-white border border-red-200 text-red-700 rounded-md"
+                  >
+                    <option value="pending">Pending</option>
+                    <option value="approved">Approved</option>
+                    <option value="rejected">Rejected</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={handleDeleteByStatus}
+                    disabled={clearingByStatus || bulkDeleteSubs.length === 0}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-white border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {clearingByStatus ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>
+                      Delete {bulkDeleteSubs.length} • KSh{" "}
+                      {bulkDeleteRewardTotal.toLocaleString()}
+                    </span>
+                  </button>
+                </div>
               )}
             </div>
             <div className="overflow-x-auto">
