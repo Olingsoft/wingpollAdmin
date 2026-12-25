@@ -159,6 +159,7 @@ interface AppContextType {
     custom?: { subject?: string; body?: string }
   ) => Promise<string | null>;
   grantReferralBonusManual: (referralId: string) => Promise<void>;
+  resetAllReferralRewards: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -1644,6 +1645,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // Mark every referral as ungranted again: clears rewardEarned on the
+  // referral records and referralRewardPaid on the referred users so the
+  // KSh 20 bonus can be granted once more.
+  const resetAllReferralRewards = async () => {
+    const resetRecords = referrals.map((r) => ({
+      ...r,
+      rewardEarned: 0,
+      status: "Active" as const,
+    }));
+    setReferrals(resetRecords);
+    for (const r of resetRecords) {
+      saveReferralToFirestore(r);
+      if (r.referredUserId) {
+        await updateUserInFirestore(r.referredUserId, {
+          referralRewardPaid: false,
+        });
+        setAllUsers((prev) =>
+          prev.map((u) =>
+            u.id === r.referredUserId
+              ? { ...u, referralRewardPaid: false }
+              : u
+          )
+        );
+        setUser((prev) =>
+          prev.id === r.referredUserId
+            ? { ...prev, referralRewardPaid: false }
+            : prev
+        );
+      }
+    }
+  };
+
   const ZERO_EARNINGS: Partial<UserProfile> = {
     availableBalance: 0,
     totalEarnings: 0,
@@ -1755,6 +1788,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         markUserPaid,
         sendWithdrawalInvite,
         grantReferralBonusManual,
+        resetAllReferralRewards,
       }}
     >
       {children}

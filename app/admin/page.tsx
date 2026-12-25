@@ -233,6 +233,7 @@ export default function AdminDashboardPage() {
     markUserPaid,
     sendWithdrawalInvite,
     grantReferralBonusManual,
+    resetAllReferralRewards,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<AdminSection>("overview");
@@ -297,6 +298,7 @@ export default function AdminDashboardPage() {
   >({});
   const [earningsSaving, setEarningsSaving] = useState(false);
   const [wipingEarnings, setWipingEarnings] = useState(false);
+  const [resettingReferrals, setResettingReferrals] = useState(false);
   const [onlineDesktopUsers, setOnlineDesktopUsers] = useState<UserProfile[]>(
     []
   );
@@ -4676,13 +4678,40 @@ export default function AdminDashboardPage() {
           {activeTab === "referrals" && (
             <div className="space-y-4">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  Referral Program Management
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Monitor referral invitations, account approvals, and KSh 20
-                  commission payouts.
-                </p>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-900">
+                      Referral Program Management
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Monitor referral invitations, account approvals, and KSh 20
+                      commission payouts.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={resettingReferrals || referrals.length === 0}
+                    onClick={async () => {
+                      if (
+                        !window.confirm(
+                          `Mark ALL ${referrals.length} referrals as ungranted? This clears every referral reward so the KSh 20 bonus can be granted again. It does NOT claw back bonuses already paid.`
+                        )
+                      )
+                        return;
+                      setResettingReferrals(true);
+                      try {
+                        await resetAllReferralRewards();
+                      } finally {
+                        setResettingReferrals(false);
+                      }
+                    }}
+                    className="px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors cursor-pointer disabled:opacity-60"
+                  >
+                    {resettingReferrals
+                      ? "Resetting..."
+                      : "Reset All Referral Rewards"}
+                  </button>
+                </div>
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
