@@ -171,6 +171,7 @@ export interface Advertisement {
   format?: AdFormat;
   videoDuration?: string;
   videoHeadline?: string;
+  vastUrl?: string;
   active: boolean;
   impressions: number;
   clicks: number;

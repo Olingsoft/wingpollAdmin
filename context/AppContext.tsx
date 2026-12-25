@@ -107,6 +107,7 @@ interface AppContextType {
   deleteSubmission: (submissionId: string) => Promise<void>;
   deletePendingSubmissionsForUser: (userId: string) => Promise<number>;
   deleteAllSubmissions: () => Promise<number>;
+  deleteSubmissions: (submissionIds: string[]) => Promise<number>;
   processWithdrawal: (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -984,8 +985,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // reversed in Firestore, reversal ledger entries for approved rewards,
   // referral task counts rolled back, and one summary notification per
   // affected earner. Aggregated per user so local state stays correct.
-  const deleteAllSubmissions = async (): Promise<number> => {
-    const allSubs = [...submissions];
+  const deleteSubmissions = async (
+    submissionIds: string[]
+  ): Promise<number> => {
+    const idSet = new Set(submissionIds);
+    const allSubs = submissions.filter((s) => idSet.has(s.id));
     if (allSubs.length === 0) return 0;
 
     const byUser = new Map<
@@ -1111,6 +1115,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     return allSubs.length;
   };
+
+  const deleteAllSubmissions = async (): Promise<number> =>
+    deleteSubmissions(submissions.map((s) => s.id));
 
   const processWithdrawal = (
     withdrawalId: string,
@@ -1651,6 +1658,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteSubmission,
         deletePendingSubmissionsForUser,
         deleteAllSubmissions,
+        deleteSubmissions,
         processWithdrawal,
         createAd,
         toggleAdActive,

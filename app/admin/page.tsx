@@ -215,7 +215,7 @@ export default function AdminDashboardPage() {
     deleteTask,
     toggleTaskActive,
     reviewSubmission,
-    deleteAllSubmissions,
+    deleteSubmissions,
     processWithdrawal,
     createAd,
     toggleAdActive,
@@ -236,6 +236,14 @@ export default function AdminDashboardPage() {
     "ALL" | SubmissionStatus
   >("ALL");
   const [wipingSubmissions, setWipingSubmissions] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleteScope, setDeleteScope] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
+  const [subSearch, setSubSearch] = useState("");
+  const [subUserFilter, setSubUserFilter] = useState("ALL");
+  const [subCategoryFilter, setSubCategoryFilter] = useState("ALL");
+  const [subDateFilter, setSubDateFilter] = useState("");
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [selectedChatUserId, setSelectedChatUserId] = useState<string | null>(
     null
@@ -540,6 +548,7 @@ export default function AdminDashboardPage() {
   const [adCta, setAdCta] = useState("Learn More");
   const [adFormat, setAdFormat] = useState<AdFormat>("banner");
   const [adVideoDuration, setAdVideoDuration] = useState("0:45");
+  const [adVastUrl, setAdVastUrl] = useState("");
   const [adPosition, setAdPosition] =
     useState<AdPosition>("task_list_banner");
   const [previewAdId, setPreviewAdId] = useState<string | null>(null);
@@ -583,27 +592,69 @@ export default function AdminDashboardPage() {
     );
   })();
 
+  const submissionDeletableIds = (scope: typeof deleteScope) =>
+    submissions
+      .filter((s) => {
+        if (scope === "pending") return s.status === "Pending Review";
+        if (scope === "approved") return s.status === "Approved";
+        if (scope === "rejected")
+          return s.status === "Rejected" || s.status === "Revision Required";
+        return true;
+      })
+      .map((s) => s.id);
+
+  const submissionScopeCounts: Record<typeof deleteScope, number> = {
+    all: submissions.length,
+    pending: submissions.filter((s) => s.status === "Pending Review").length,
+    approved: submissions.filter((s) => s.status === "Approved").length,
+    rejected: submissions.filter(
+      (s) => s.status === "Rejected" || s.status === "Revision Required"
+    ).length,
+  };
+
   const filteredSubmissions = (
     submissionFilter === "ALL"
       ? submissions
       : submissions.filter((s) => s.status === submissionFilter)
   )
+    .filter((s) => {
+      if (subUserFilter !== "ALL" && s.userId !== subUserFilter) return false;
+      if (subCategoryFilter !== "ALL" && s.category !== subCategoryFilter)
+        return false;
+      if (subDateFilter) {
+        const subDay = new Date(parseSubmittedAt(s.submittedAt));
+        const filterDay = new Date(`${subDateFilter}T00:00:00`);
+        if (subDay.toDateString() !== filterDay.toDateString()) return false;
+      }
+      if (subSearch.trim()) {
+        const q = subSearch.trim().toLowerCase();
+        const haystack = `${s.taskTitle} ${s.userName} ${s.userEmail} ${s.category} ${s.id}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
     .slice()
     .sort(
       (a, b) => parseSubmittedAt(a.submittedAt) - parseSubmittedAt(b.submittedAt)
     );
 
-  const handleWipeAllSubmissions = async () => {
-    if (
-      !window.confirm(
-        `Permanently delete ALL ${submissions.length} submissions? This restores task slots, reverses pending earnings and approved rewards, and cannot be undone.`
-      )
-    ) {
+  const submissionUsers = Array.from(
+    new Map(submissions.map((s) => [s.userId, `${s.userName} (${s.userEmail})`])).entries()
+  );
+  const submissionCategories = Array.from(
+    new Set(submissions.map((s) => s.category).filter(Boolean))
+  ).sort();
+
+  const handleDeleteSubmissions = async () => {
+    const ids = submissionDeletableIds(deleteScope);
+    if (ids.length === 0) {
+      setDeleteDialogOpen(false);
       return;
     }
     setWipingSubmissions(true);
     try {
-      await deleteAllSubmissions();
+      await deleteSubmissions(ids);
+      setDeleteDialogOpen(false);
     } finally {
       setWipingSubmissions(false);
     }
@@ -973,6 +1024,7 @@ export default function AdminDashboardPage() {
       format: adFormat,
       videoDuration: adFormat === "video" ? adVideoDuration || "0:45" : undefined,
       videoHeadline: adFormat === "video" ? adTitle : undefined,
+      vastUrl: adFormat === "video" ? adVastUrl.trim() || undefined : undefined,
       active: true,
       badgeText:
         adFormat === "video" ? "Sponsored Video Ad" : "Sponsored Banner",
@@ -2123,15 +2175,69 @@ export default function AdminDashboardPage() {
                   ))}
                   <button
                     type="button"
-                    onClick={handleWipeAllSubmissions}
-                    disabled={wipingSubmissions || submissions.length === 0}
+                    onClick={() => setDeleteDialogOpen(true)}
+                    disabled={submissions.length === 0}
                     className="px-3 py-1.5 rounded-md text-xs font-semibold bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
-                    {wipingSubmissions
-                      ? "Wiping..."
-                      : `Wipe all (${submissions.length})`}
+                    Delete…
                   </button>
                 </div>
+              </div>
+
+              {/* Search & advanced filters */}
+              <div className="flex flex-col lg:flex-row gap-2.5">
+                <input
+                  type="text"
+                  value={subSearch}
+                  onChange={(e) => setSubSearch(e.target.value)}
+                  placeholder="Search by task, earner name/email, category or ID..."
+                  className="flex-1 px-3.5 py-2 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:border-[#16A34A]"
+                />
+                <select
+                  value={subUserFilter}
+                  onChange={(e) => setSubUserFilter(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                >
+                  <option value="ALL">All Earners</option>
+                  {submissionUsers.map(([uid, label]) => (
+                    <option key={uid} value={uid}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={subCategoryFilter}
+                  onChange={(e) => setSubCategoryFilter(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                >
+                  <option value="ALL">All Types</option>
+                  {submissionCategories.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="date"
+                  value={subDateFilter}
+                  onChange={(e) => setSubDateFilter(e.target.value)}
+                  className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-md"
+                  title="Filter by submission date"
+                />
+                {(subSearch || subUserFilter !== "ALL" || subCategoryFilter !== "ALL" || subDateFilter) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubSearch("");
+                      setSubUserFilter("ALL");
+                      setSubCategoryFilter("ALL");
+                      setSubDateFilter("");
+                    }}
+                    className="px-3 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
               </div>
 
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
@@ -2201,6 +2307,84 @@ export default function AdminDashboardPage() {
                       )}
                     </tbody>
                   </table>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Delete submissions dialog — choose scope */}
+          {deleteDialogOpen && (
+            <div
+              className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+              onClick={() => !wipingSubmissions && setDeleteDialogOpen(false)}
+            >
+              <div
+                className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-md w-full overflow-hidden"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="px-5 py-4 border-b border-slate-100">
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Delete Submissions
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Choose how much submission data to remove. Task slots are
+                    restored and affected balances are reversed.
+                  </p>
+                </div>
+                <div className="px-5 py-4 space-y-2">
+                  {(
+                    [
+                      ["all", "All submissions"],
+                      ["pending", "Pending Review only"],
+                      ["approved", "Approved only"],
+                      ["rejected", "Rejected & Revision Required"],
+                    ] as const
+                  ).map(([scope, label]) => (
+                    <label
+                      key={scope}
+                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-md border cursor-pointer text-xs font-semibold ${
+                        deleteScope === scope
+                          ? "border-red-300 bg-red-50 text-red-800"
+                          : "border-slate-200 text-slate-700 hover:bg-slate-50"
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <input
+                          type="radio"
+                          name="deleteScope"
+                          checked={deleteScope === scope}
+                          onChange={() => setDeleteScope(scope)}
+                          className="accent-red-600"
+                        />
+                        {label}
+                      </span>
+                      <span className="text-slate-500 font-normal">
+                        {submissionScopeCounts[scope]} item
+                        {submissionScopeCounts[scope] === 1 ? "" : "s"}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+                <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteDialogOpen(false)}
+                    disabled={wipingSubmissions}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer disabled:opacity-60"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDeleteSubmissions}
+                    disabled={
+                      wipingSubmissions ||
+                      submissionScopeCounts[deleteScope] === 0
+                    }
+                    className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
+                  >
+                    {wipingSubmissions ? "Deleting..." : "Delete Selected"}
+                  </button>
                 </div>
               </div>
             </div>
@@ -4582,18 +4766,36 @@ export default function AdminDashboardPage() {
                       </div>
 
                       {adFormat === "video" ? (
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 mb-1">
-                            Video Duration
-                          </label>
-                          <input
-                            type="text"
-                            value={adVideoDuration}
-                            onChange={(e) => setAdVideoDuration(e.target.value)}
-                            placeholder="e.g. 0:45"
-                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md"
-                          />
-                        </div>
+                        <>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              Video Duration
+                            </label>
+                            <input
+                              type="text"
+                              value={adVideoDuration}
+                              onChange={(e) => setAdVideoDuration(e.target.value)}
+                              placeholder="e.g. 0:45"
+                              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                              VAST Tag URL (optional)
+                            </label>
+                            <input
+                              type="url"
+                              value={adVastUrl}
+                              onChange={(e) => setAdVastUrl(e.target.value)}
+                              placeholder="https://example.com/vast.xml"
+                              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                            />
+                            <p className="text-[10px] text-slate-400 mt-1">
+                              When set, earners watch the real ad via a VAST
+                              player on Daily Easy Earning.
+                            </p>
+                          </div>
+                        </>
                       ) : (
                         <div>
                           <label className="block text-xs font-semibold text-slate-700 mb-1">
