@@ -34,6 +34,7 @@ import {
   DesktopAdsConfig,
   DesktopSession,
   MaintenanceSettings,
+  SubmissionPauseSettings,
   NotificationItem,
   ReferralRecord,
   SiteAnnouncement,
@@ -506,6 +507,36 @@ export async function saveMaintenanceSettings(data: MaintenanceSettings) {
     );
   } catch (err) {
     console.warn("Firestore saveMaintenanceSettings warning:", err);
+    throw err;
+  }
+}
+
+export async function fetchSubmissionPauseSettings(): Promise<SubmissionPauseSettings> {
+  try {
+    const snap = await getDoc(doc(db, "settings", "submissionPause"));
+    if (snap.exists()) {
+      const data = snap.data();
+      return {
+        paused: Boolean(data.paused),
+        message: String(data.message ?? ""),
+        updatedAt: data.updatedAt,
+      };
+    }
+  } catch {
+    // Ignore
+  }
+  return { paused: false, message: "" };
+}
+
+export async function saveSubmissionPauseSettings(data: SubmissionPauseSettings) {
+  try {
+    await setDoc(
+      doc(db, "settings", "submissionPause"),
+      { ...JSON.parse(JSON.stringify(data)), updatedAt: new Date().toISOString() },
+      { merge: true }
+    );
+  } catch (err) {
+    console.warn("Firestore saveSubmissionPauseSettings warning:", err);
     throw err;
   }
 }

@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Construction, Loader2, Megaphone } from "lucide-react";
+import { Construction, Loader2, Megaphone, PauseCircle } from "lucide-react";
 import {
   fetchMaintenanceSettings,
   fetchSiteAnnouncement,
+  fetchSubmissionPauseSettings,
   saveMaintenanceSettings,
   saveSiteAnnouncement,
+  saveSubmissionPauseSettings,
 } from "@/lib/firebase";
 
 /**
@@ -23,20 +25,23 @@ export function SiteControls() {
     enabled: false,
     message: "",
   });
+  const [pause, setPause] = useState({ paused: false, message: "" });
   const [loaded, setLoaded] = useState(false);
-  const [saving, setSaving] = useState<"ann" | "maint" | null>(null);
+  const [saving, setSaving] = useState<"ann" | "maint" | "pause" | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const [ann, maint] = await Promise.all([
+      const [ann, maint, subPause] = await Promise.all([
         fetchSiteAnnouncement(),
         fetchMaintenanceSettings(),
+        fetchSubmissionPauseSettings(),
       ]);
       if (cancelled) return;
       setAnnouncement({ message: ann.message, active: ann.active });
       setMaintenance({ enabled: maint.enabled, message: maint.message });
+      setPause({ paused: subPause.paused, message: subPause.message });
       setLoaded(true);
     })();
     return () => {
@@ -78,6 +83,25 @@ export function SiteControls() {
       );
     } catch {
       showToast("Failed to save maintenance settings.");
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const savePause = async () => {
+    setSaving("pause");
+    try {
+      await saveSubmissionPauseSettings({
+        paused: pause.paused,
+        message: pause.message.trim(),
+      });
+      showToast(
+        pause.paused
+          ? "Task submissions PAUSED — earners can no longer submit tasks."
+          : "Task submissions resumed — earners can submit again."
+      );
+    } catch {
+      showToast("Failed to save submission pause settings.");
     } finally {
       setSaving(null);
     }
@@ -196,6 +220,64 @@ export function SiteControls() {
             {maintenance.enabled
               ? "Save — Keep Maintenance ON"
               : "Save — Turn Maintenance ON"}
+          </span>
+        </button>
+      </div>
+
+      <div className="border-t border-slate-100" />
+
+      {/* Task submission pause */}
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <PauseCircle className="w-4 h-4 text-orange-500" />
+          <h2 className="text-base font-bold text-slate-900">
+            Pause Task Submissions
+          </h2>
+        </div>
+        <p className="text-[11px] text-slate-500">
+          When ON, earners cannot submit new task work or resubmit revisions.
+          Existing submissions, balances, and withdrawals are unaffected. The
+          site stays up — only task submission is frozen.
+        </p>
+        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={pause.paused}
+            onChange={(e) =>
+              setPause((p) => ({ ...p, paused: e.target.checked }))
+            }
+            className="w-4 h-4 accent-orange-500"
+          />
+          <span className={pause.paused ? "text-orange-600" : ""}>
+            {pause.paused
+              ? "Submissions are PAUSED"
+              : "Submissions are live"}
+          </span>
+        </label>
+        <textarea
+          rows={2}
+          value={pause.message}
+          onChange={(e) =>
+            setPause((p) => ({ ...p, message: e.target.value }))
+          }
+          placeholder="Optional message shown to earners when submissions are paused"
+          className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-md focus:outline-none focus:border-[#16A34A]"
+        />
+        <button
+          type="button"
+          onClick={savePause}
+          disabled={saving === "pause"}
+          className={`px-4 py-2 text-xs font-semibold text-white rounded-md cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5 ${
+            pause.paused
+              ? "bg-orange-600 hover:bg-orange-700"
+              : "bg-[#16A34A] hover:bg-[#15803d]"
+          }`}
+        >
+          {saving === "pause" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          <span>
+            {pause.paused
+              ? "Save — Keep Submissions Paused"
+              : "Save — Pause Submissions"}
           </span>
         </button>
       </div>

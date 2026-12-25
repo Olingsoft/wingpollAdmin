@@ -332,6 +332,12 @@ export interface MaintenanceSettings {
   updatedAt?: string;
 }
 
+export interface SubmissionPauseSettings {
+  paused: boolean;
+  message: string;
+  updatedAt?: string;
+}
+
 export type ChatSenderRole = "user" | "admin" | "agent-admin";
 
 export interface ChatMessage {
