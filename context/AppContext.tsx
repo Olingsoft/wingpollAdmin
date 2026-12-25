@@ -106,6 +106,7 @@ interface AppContextType {
   ) => void;
   deleteSubmission: (submissionId: string) => Promise<void>;
   deletePendingSubmissionsForUser: (userId: string) => Promise<number>;
+  deleteAllSubmissions: () => Promise<number>;
   processWithdrawal: (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -978,6 +979,139 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return pendingSubs.length;
   };
 
+  // Admin: wipe EVERY submission at once with the same cascade as
+  // deleteSubmission — task slots restored, pending/approved balances
+  // reversed in Firestore, reversal ledger entries for approved rewards,
+  // referral task counts rolled back, and one summary notification per
+  // affected earner. Aggregated per user so local state stays correct.
+  const deleteAllSubmissions = async (): Promise<number> => {
+    const allSubs = [...submissions];
+    if (allSubs.length === 0) return 0;
+
+    const byUser = new Map<
+      string,
+      { pending: number; approvedReward: number; approvedCount: number }
+    >();
+    for (const sub of allSubs) {
+      const agg = byUser.get(sub.userId) ?? {
+        pending: 0,
+        approvedReward: 0,
+        approvedCount: 0,
+      };
+      if (sub.status === "Pending Review") agg.pending += sub.reward;
+      else if (sub.status === "Approved") {
+        agg.approvedReward += sub.reward;
+        agg.approvedCount += 1;
+      }
+      byUser.set(sub.userId, agg);
+    }
+
+    // Return each task's slots
+    setTasks((prev) =>
+      prev.map((t) => {
+        const released = allSubs.filter((s) => s.taskId === t.id).length;
+        if (released === 0) return t;
+        const updatedTask = {
+          ...t,
+          availableSlots: Math.min(t.totalSlots, t.availableSlots + released),
+        };
+        saveTaskToFirestore(updatedTask);
+        return updatedTask;
+      })
+    );
+
+    // Reverse balances in Firestore — sequential so each call reads the
+    // latest user document and deductions accumulate correctly.
+    for (const sub of allSubs) {
+      await deductTaskSubmissionFromUserInFirestore(
+        sub.userId,
+        sub.reward,
+        sub.status === "Pending Review",
+        sub.status === "Approved"
+      );
+      deleteSubmissionFromFirestore(sub.id);
+    }
+
+    const applyAggregate = (u: UserProfile): UserProfile => {
+      const agg = byUser.get(u.id);
+      if (!agg) return u;
+      return {
+        ...u,
+        pendingEarnings: Math.max(0, u.pendingEarnings - agg.pending),
+        availableBalance: Math.max(0, u.availableBalance - agg.approvedReward),
+        totalEarnings: Math.max(0, u.totalEarnings - agg.approvedReward),
+        taskEarnings: Math.max(0, u.taskEarnings - agg.approvedReward),
+        completedTasks: Math.max(0, u.completedTasks - agg.approvedCount),
+      };
+    };
+    setAllUsers((prev) => prev.map(applyAggregate));
+    setUser((prev) => applyAggregate(prev));
+
+    setSubmissions([]);
+
+    // Ledger reversal entries for approved rewards
+    const now = new Date().toISOString().slice(0, 10);
+    for (const sub of allSubs) {
+      if (sub.status !== "Approved") continue;
+      const revTxn: Transaction = {
+        id: `txn-revsub-${Date.now().toString().slice(-5)}-${sub.id}`,
+        userId: sub.userId,
+        reference: `REV-${sub.id}`,
+        date: now,
+        description: `Reversal: Admin wiped submission for '${sub.taskTitle}'`,
+        amount: -sub.reward,
+        type: "Task Reward",
+        status: "Completed",
+      };
+      setTransactions((prev) => [revTxn, ...prev]);
+      saveTransactionToFirestore(revTxn);
+    }
+
+    // Roll back referral task counts (approved submissions only)
+    const referralUpdates = new Map<string, ReferralRecord>();
+    for (const [userId, agg] of byUser) {
+      if (agg.approvedCount === 0) continue;
+      const refRecord = referrals.find((r) => r.referredUserId === userId);
+      if (refRecord && refRecord.tasksCompleted > 0) {
+        referralUpdates.set(refRecord.id, {
+          ...refRecord,
+          tasksCompleted: Math.max(
+            0,
+            refRecord.tasksCompleted - agg.approvedCount
+          ),
+        });
+      }
+    }
+    if (referralUpdates.size > 0) {
+      setReferrals((prev) =>
+        prev.map((r) => referralUpdates.get(r.id) ?? r)
+      );
+      for (const updated of referralUpdates.values()) {
+        saveReferralToFirestore(updated);
+      }
+    }
+
+    // One summary notification per affected earner
+    for (const [userId, agg] of byUser) {
+      const userSubs = allSubs.filter((s) => s.userId === userId);
+      const newNotif: NotificationItem = {
+        id: `notif-${Date.now()}-${userId}`,
+        userId,
+        title: "Submissions Cleared by Admin",
+        message: `Admin cleared all ${userSubs.length} of your submissions. KSh ${(
+          agg.pending + agg.approvedReward
+        ).toLocaleString()} was reversed from your earnings.`,
+        time: formatNowTimestamp(),
+        read: false,
+        type: "submission",
+      };
+      setNotifications((prev) => [newNotif, ...prev]);
+      saveNotificationToFirestore(newNotif);
+    }
+
+    return allSubs.length;
+  };
+
   const processWithdrawal = (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -1516,6 +1650,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         reviewSubmission,
         deleteSubmission,
         deletePendingSubmissionsForUser,
+        deleteAllSubmissions,
         processWithdrawal,
         createAd,
         toggleAdActive,

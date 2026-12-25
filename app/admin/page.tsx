@@ -215,6 +215,7 @@ export default function AdminDashboardPage() {
     deleteTask,
     toggleTaskActive,
     reviewSubmission,
+    deleteAllSubmissions,
     processWithdrawal,
     createAd,
     toggleAdActive,
@@ -234,6 +235,7 @@ export default function AdminDashboardPage() {
   const [submissionFilter, setSubmissionFilter] = useState<
     "ALL" | SubmissionStatus
   >("ALL");
+  const [wipingSubmissions, setWipingSubmissions] = useState(false);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [selectedChatUserId, setSelectedChatUserId] = useState<string | null>(
     null
@@ -590,6 +592,22 @@ export default function AdminDashboardPage() {
     .sort(
       (a, b) => parseSubmittedAt(a.submittedAt) - parseSubmittedAt(b.submittedAt)
     );
+
+  const handleWipeAllSubmissions = async () => {
+    if (
+      !window.confirm(
+        `Permanently delete ALL ${submissions.length} submissions? This restores task slots, reverses pending earnings and approved rewards, and cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setWipingSubmissions(true);
+    try {
+      await deleteAllSubmissions();
+    } finally {
+      setWipingSubmissions(false);
+    }
+  };
 
   // Support chat: unread earner -> staff messages and per-user threads
   const unreadChatCount = chatMessages.filter(
@@ -2103,6 +2121,16 @@ export default function AdminDashboardPage() {
                       })()}
                     </button>
                   ))}
+                  <button
+                    type="button"
+                    onClick={handleWipeAllSubmissions}
+                    disabled={wipingSubmissions || submissions.length === 0}
+                    className="px-3 py-1.5 rounded-md text-xs font-semibold bg-red-50 border border-red-200 text-red-700 hover:bg-red-100 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  >
+                    {wipingSubmissions
+                      ? "Wiping..."
+                      : `Wipe all (${submissions.length})`}
+                  </button>
                 </div>
               </div>
 

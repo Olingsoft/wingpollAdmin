@@ -38,7 +38,7 @@ function AdminWithdrawalReviewContent() {
 
   const [notes, setNotes] = useState(withdrawal?.notes || "");
   const [actionBanner, setActionBanner] = useState<{
-    type: "granted" | "hold" | "suspended";
+    type: "granted" | "hold" | "suspended" | "rejected";
     title: string;
     message: string;
   } | null>(null);
@@ -144,6 +144,25 @@ function AdminWithdrawalReviewContent() {
       type: "hold",
       title: "Withdrawal Placed On Hold",
       message: `${withdrawal.reference} is now On Hold. The earner has been notified.`,
+    });
+  };
+
+  const handleReject = () => {
+    if (
+      !window.confirm(
+        `Reject this KSh ${withdrawal.amount.toLocaleString()} withdrawal? The amount will be refunded to ${withdrawal.userName}'s available balance and they will be able to submit a new request.`
+      )
+    ) {
+      return;
+    }
+    const finalNotes =
+      notes.trim() ||
+      `Withdrawal rejected by Super Admin — refunded to available balance.`;
+    processWithdrawal(withdrawal.id, "Failed", finalNotes);
+    setActionBanner({
+      type: "rejected",
+      title: `Withdrawal Rejected — KSh ${withdrawal.amount.toLocaleString()}`,
+      message: `The amount was refunded to ${withdrawal.userName}'s available balance and they have been notified.`,
     });
   };
 
@@ -457,6 +476,15 @@ function AdminWithdrawalReviewContent() {
                 >
                   <PauseCircle className="w-4 h-4 text-amber-600" />
                   <span>Hold Withdrawal</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleReject}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-red-50 text-red-700 border border-red-200 text-xs font-semibold rounded-md flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                >
+                  <Ban className="w-4 h-4 text-red-600" />
+                  <span>Reject &amp; Refund</span>
                 </button>
 
                 <button
