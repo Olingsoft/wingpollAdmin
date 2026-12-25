@@ -939,6 +939,14 @@ export async function fetchAllAdsFromFirestore(): Promise<Advertisement[]> {
   }
 }
 
+export async function deleteTransactionFromFirestore(txnId: string) {
+  try {
+    await deleteDoc(doc(db, "transactions", txnId));
+  } catch {
+    // Ignore
+  }
+}
+
 export async function deleteAdFromFirestore(adId: string) {
   try {
     await deleteDoc(doc(db, "ads", adId));

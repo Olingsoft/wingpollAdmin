@@ -217,6 +217,9 @@ export default function AdminDashboardPage() {
     toggleTaskActive,
     reviewSubmission,
     deleteSubmissions,
+    updateUserEarnings,
+    deleteUserEarnings,
+    resetAllUserEarnings,
     processWithdrawal,
     createAd,
     toggleAdActive,
@@ -255,6 +258,7 @@ export default function AdminDashboardPage() {
   const [withdrawalsPage, setWithdrawalsPage] = useState(1);
   const [referralsPage, setReferralsPage] = useState(1);
   const [adsPage, setAdsPage] = useState(1);
+  const [payoutsPage, setPayoutsPage] = useState(1);
   const ADMIN_PAGE_SIZE = 10;
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [selectedChatUserId, setSelectedChatUserId] = useState<string | null>(
@@ -288,6 +292,11 @@ export default function AdminDashboardPage() {
   const [reviewNotes, setReviewNotes] = useState("");
   const [inviteUser, setInviteUser] = useState<UserProfile | null>(null);
   const [earningsUser, setEarningsUser] = useState<UserProfile | null>(null);
+  const [earningsEdit, setEarningsEdit] = useState<
+    Record<string, string>
+  >({});
+  const [earningsSaving, setEarningsSaving] = useState(false);
+  const [wipingEarnings, setWipingEarnings] = useState(false);
   const [onlineDesktopUsers, setOnlineDesktopUsers] = useState<UserProfile[]>(
     []
   );
@@ -687,6 +696,13 @@ export default function AdminDashboardPage() {
   const pagedAds = ads.slice(
     (adsPage - 1) * ADMIN_PAGE_SIZE,
     adsPage * ADMIN_PAGE_SIZE
+  );
+  const payoutUsers = [...allUsers].sort(
+    (a, b) => (b.availableBalance || 0) - (a.availableBalance || 0)
+  );
+  const pagedPayoutUsers = payoutUsers.slice(
+    (payoutsPage - 1) * ADMIN_PAGE_SIZE,
+    payoutsPage * ADMIN_PAGE_SIZE
   );
 
   const handleDeleteSubmissions = async () => {
@@ -4841,6 +4857,29 @@ export default function AdminDashboardPage() {
                   email, then mark users paid once M-Pesa is sent —
                   payouts run twice monthly (1st–15th, 16th–end).
                 </p>
+                <button
+                  type="button"
+                  disabled={wipingEarnings}
+                  onClick={async () => {
+                    if (
+                      !window.confirm(
+                        "DELETE ALL earnings data for EVERY user? This zeroes all balances and earnings and deletes the entire transaction ledger. This cannot be undone."
+                      )
+                    )
+                      return;
+                    setWipingEarnings(true);
+                    try {
+                      await resetAllUserEarnings();
+                    } finally {
+                      setWipingEarnings(false);
+                    }
+                  }}
+                  className="mt-3 px-3.5 py-2 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  {wipingEarnings
+                    ? "Deleting all earnings data..."
+                    : "Delete All Earnings Data"}
+                </button>
               </div>
               <div className="bg-white border border-slate-200 rounded-lg overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -4855,13 +4894,7 @@ export default function AdminDashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {[...allUsers]
-                      .sort(
-                        (a, b) =>
-                          (b.availableBalance || 0) -
-                          (a.availableBalance || 0)
-                      )
-                      .map((u) => {
+                    {pagedPayoutUsers.map((u) => {
                         const secs = u.onlineSeconds || 0;
                         const online =
                           secs >= 3600
@@ -4946,6 +4979,12 @@ export default function AdminDashboardPage() {
                       })}
                   </tbody>
                 </table>
+                <Pagination
+                  page={payoutsPage}
+                  totalItems={payoutUsers.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setPayoutsPage}
+                />
               </div>
             </div>
           )}
@@ -5680,6 +5719,97 @@ export default function AdminDashboardPage() {
                           ))}
                         </div>
                       )}
+                    </div>
+
+                    <div>
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                        Edit Earnings
+                      </h4>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {(
+                          [
+                            ["availableBalance", "Available Balance"],
+                            ["totalEarnings", "Total Earnings"],
+                            ["pendingEarnings", "Pending Earnings"],
+                            ["taskEarnings", "Task Earnings"],
+                            ["referralEarnings", "Referral Earnings"],
+                            ["completedTasks", "Completed Tasks"],
+                          ] as const
+                        ).map(([key, label]) => (
+                          <label key={key} className="block">
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              {label}
+                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={
+                                earningsEdit[key] ??
+                                String(
+                                  (earningsUser[key as keyof UserProfile] as
+                                    | number
+                                    | undefined) ?? 0
+                                )
+                              }
+                              onChange={(e) =>
+                                setEarningsEdit((p) => ({
+                                  ...p,
+                                  [key]: e.target.value,
+                                }))
+                              }
+                              className="mt-0.5 w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 mt-3">
+                        <button
+                          type="button"
+                          disabled={earningsSaving}
+                          onClick={async () => {
+                            setEarningsSaving(true);
+                            try {
+                              await updateUserEarnings(earningsUser.id, {
+                                availableBalance:
+                                  Number(earningsEdit.availableBalance) ||
+                                  0,
+                                totalEarnings:
+                                  Number(earningsEdit.totalEarnings) || 0,
+                                pendingEarnings:
+                                  Number(earningsEdit.pendingEarnings) || 0,
+                                taskEarnings:
+                                  Number(earningsEdit.taskEarnings) || 0,
+                                referralEarnings:
+                                  Number(earningsEdit.referralEarnings) || 0,
+                                completedTasks:
+                                  Number(earningsEdit.completedTasks) || 0,
+                              });
+                              setEarningsEdit({});
+                            } finally {
+                              setEarningsSaving(false);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 text-xs font-semibold bg-[#16A34A] hover:bg-[#15803d] text-white rounded-md cursor-pointer disabled:opacity-60"
+                        >
+                          {earningsSaving ? "Saving..." : "Save Earnings"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (
+                              !window.confirm(
+                                `Delete ALL earnings data for ${earningsUser.name}? This zeroes their balances/earnings and removes their ledger entries.`
+                              )
+                            )
+                              return;
+                            await deleteUserEarnings(earningsUser.id);
+                            setEarningsUser(null);
+                          }}
+                          className="px-3.5 py-1.5 text-xs font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md cursor-pointer"
+                        >
+                          Delete Earnings Data
+                        </button>
+                      </div>
                     </div>
 
                     <div>

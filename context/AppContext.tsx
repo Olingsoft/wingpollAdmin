@@ -46,6 +46,7 @@ import {
   saveReferralToFirestore,
   saveSubmissionToFirestore,
   saveTaskToFirestore,
+  deleteTransactionFromFirestore,
   saveTransactionToFirestore,
   saveUserToFirestore,
   saveWithdrawalToFirestore,
@@ -135,6 +136,22 @@ interface AppContextType {
     sessionRate: number,
     onlineRateUsd?: number
   ) => Promise<void>;
+  updateUserEarnings: (
+    userId: string,
+    fields: Partial<
+      Pick<
+        UserProfile,
+        | "availableBalance"
+        | "totalEarnings"
+        | "pendingEarnings"
+        | "taskEarnings"
+        | "referralEarnings"
+        | "completedTasks"
+      >
+    >
+  ) => Promise<void>;
+  deleteUserEarnings: (userId: string) => Promise<void>;
+  resetAllUserEarnings: () => Promise<void>;
   confirmUserMpesa: (userId: string) => Promise<void>;
   markUserPaid: (userId: string) => Promise<void>;
   sendWithdrawalInvite: (
@@ -1627,6 +1644,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const ZERO_EARNINGS: Partial<UserProfile> = {
+    availableBalance: 0,
+    totalEarnings: 0,
+    pendingEarnings: 0,
+    taskEarnings: 0,
+    referralEarnings: 0,
+    completedTasks: 0,
+  };
+
+  const updateUserEarnings = async (
+    userId: string,
+    fields: Parameters<AppContextType["updateUserEarnings"]>[1]
+  ) => {
+    const clean = Object.fromEntries(
+      Object.entries(fields).map(([k, v]) => [
+        k,
+        Math.max(0, Math.round(Number(v) || 0)),
+      ])
+    );
+    await updateUserInFirestore(userId, clean);
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...clean } : u))
+    );
+    setUser((prev) => (prev.id === userId ? { ...prev, ...clean } : prev));
+  };
+
+  const deleteUserEarnings = async (userId: string) => {
+    await updateUserInFirestore(userId, ZERO_EARNINGS);
+    setAllUsers((prev) =>
+      prev.map((u) => (u.id === userId ? { ...u, ...ZERO_EARNINGS } : u))
+    );
+    setUser((prev) =>
+      prev.id === userId ? { ...prev, ...ZERO_EARNINGS } : prev
+    );
+    const userTxns = transactions.filter((t) => t.userId === userId);
+    setTransactions((prev) => prev.filter((t) => t.userId !== userId));
+    await Promise.all(
+      userTxns.map((t) => deleteTransactionFromFirestore(t.id))
+    );
+  };
+
+  const resetAllUserEarnings = async () => {
+    for (const u of allUsers) {
+      await updateUserInFirestore(u.id, ZERO_EARNINGS);
+    }
+    setAllUsers((prev) =>
+      prev.map((u) => ({ ...u, ...ZERO_EARNINGS }))
+    );
+    setUser((prev) => ({ ...prev, ...ZERO_EARNINGS }));
+    const allTxns = [...transactions];
+    setTransactions([]);
+    await Promise.all(
+      allTxns.map((t) => deleteTransactionFromFirestore(t.id))
+    );
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -1673,6 +1746,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleUserStatus,
         approveUserAccount,
         updateUserAccountStatus,
+        updateUserEarnings,
+        deleteUserEarnings,
+        resetAllUserEarnings,
         updateUserRole,
         updateUserDesktopRate,
         confirmUserMpesa,
