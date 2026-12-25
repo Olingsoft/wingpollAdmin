@@ -83,6 +83,7 @@ import { TransactionTable } from "@/components/TransactionTable";
 import { EarningsChart } from "@/components/EarningsChart";
 import { AdminEmailTab } from "@/components/AdminEmailTab";
 import { SiteControls } from "@/components/SiteControls";
+import { Pagination } from "@/components/Pagination";
 
 // Suggested desktop online-presence rates (USD/hour) per rate tier.
 const TIER_ONLINE_RATES: Record<string, number> = {
@@ -240,10 +241,21 @@ export default function AdminDashboardPage() {
   const [deleteScope, setDeleteScope] = useState<
     "all" | "pending" | "approved" | "rejected"
   >("all");
+  const [deleteProgress, setDeleteProgress] = useState<{
+    done: number;
+    total: number;
+  } | null>(null);
   const [subSearch, setSubSearch] = useState("");
   const [subUserFilter, setSubUserFilter] = useState("ALL");
   const [subCategoryFilter, setSubCategoryFilter] = useState("ALL");
   const [subDateFilter, setSubDateFilter] = useState("");
+  const [usersPage, setUsersPage] = useState(1);
+  const [tasksPage, setTasksPage] = useState(1);
+  const [subsPage, setSubsPage] = useState(1);
+  const [withdrawalsPage, setWithdrawalsPage] = useState(1);
+  const [referralsPage, setReferralsPage] = useState(1);
+  const [adsPage, setAdsPage] = useState(1);
+  const ADMIN_PAGE_SIZE = 10;
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [selectedChatUserId, setSelectedChatUserId] = useState<string | null>(
     null
@@ -645,6 +657,31 @@ export default function AdminDashboardPage() {
     new Set(submissions.map((s) => s.category).filter(Boolean))
   ).sort();
 
+  const pagedUsers = filteredUsers.slice(
+    (usersPage - 1) * ADMIN_PAGE_SIZE,
+    usersPage * ADMIN_PAGE_SIZE
+  );
+  const pagedTasks = tasks.slice(
+    (tasksPage - 1) * ADMIN_PAGE_SIZE,
+    tasksPage * ADMIN_PAGE_SIZE
+  );
+  const pagedSubmissions = filteredSubmissions.slice(
+    (subsPage - 1) * ADMIN_PAGE_SIZE,
+    subsPage * ADMIN_PAGE_SIZE
+  );
+  const pagedWithdrawals = withdrawals.slice(
+    (withdrawalsPage - 1) * ADMIN_PAGE_SIZE,
+    withdrawalsPage * ADMIN_PAGE_SIZE
+  );
+  const pagedReferrals = referrals.slice(
+    (referralsPage - 1) * ADMIN_PAGE_SIZE,
+    referralsPage * ADMIN_PAGE_SIZE
+  );
+  const pagedAds = ads.slice(
+    (adsPage - 1) * ADMIN_PAGE_SIZE,
+    adsPage * ADMIN_PAGE_SIZE
+  );
+
   const handleDeleteSubmissions = async () => {
     const ids = submissionDeletableIds(deleteScope);
     if (ids.length === 0) {
@@ -652,11 +689,15 @@ export default function AdminDashboardPage() {
       return;
     }
     setWipingSubmissions(true);
+    setDeleteProgress({ done: 0, total: ids.length });
     try {
-      await deleteSubmissions(ids);
+      await deleteSubmissions(ids, (done, total) =>
+        setDeleteProgress({ done, total })
+      );
       setDeleteDialogOpen(false);
     } finally {
       setWipingSubmissions(false);
+      setDeleteProgress(null);
     }
   };
 
@@ -1662,7 +1703,7 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {tasks.map((task) => (
+                      {pagedTasks.map((task) => (
                         <tr key={task.id} className="hover:bg-slate-50/80">
                           <td className="py-3.5 px-4">
                             <p className="font-semibold text-slate-900">
@@ -1727,6 +1768,12 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={tasksPage}
+                  totalItems={tasks.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setTasksPage}
+                />
               </div>
             </div>
           )}
@@ -2266,7 +2313,7 @@ export default function AdminDashboardPage() {
                           </td>
                         </tr>
                       ) : (
-                        filteredSubmissions.map((sub) => (
+                        pagedSubmissions.map((sub) => (
                           <tr key={sub.id} className="hover:bg-slate-50/80">
                             <td className="py-3.5 px-4">
                               <p className="font-semibold text-slate-900">
@@ -2308,6 +2355,12 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={subsPage}
+                  totalItems={filteredSubmissions.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setSubsPage}
+                />
               </div>
             </div>
           )}
@@ -2365,6 +2418,32 @@ export default function AdminDashboardPage() {
                     </label>
                   ))}
                 </div>
+                {wipingSubmissions && deleteProgress && (
+                  <div className="px-5 pb-4 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-600">
+                      <span>
+                        Deleting {deleteProgress.done} of{" "}
+                        {deleteProgress.total} submissions…
+                      </span>
+                      <span>
+                        {Math.round(
+                          (deleteProgress.done / deleteProgress.total) * 100
+                        )}
+                        %
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-red-500 transition-all duration-300"
+                        style={{
+                          width: `${
+                            (deleteProgress.done / deleteProgress.total) * 100
+                          }%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
                 <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
                   <button
                     type="button"
@@ -2383,7 +2462,9 @@ export default function AdminDashboardPage() {
                     }
                     className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5"
                   >
-                    {wipingSubmissions ? "Deleting..." : "Delete Selected"}
+                    {wipingSubmissions
+                      ? "Deleting..."
+                      : "Delete Selected"}
                   </button>
                 </div>
               </div>
@@ -2702,7 +2783,7 @@ export default function AdminDashboardPage() {
                           </td>
                         </tr>
                       ) : (
-                        filteredUsers.map((u) => (
+                        pagedUsers.map((u) => (
                         <tr key={u.id} className="hover:bg-slate-50/80">
                           <td className="py-3.5 px-4">
                             <Link
@@ -2868,6 +2949,12 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={usersPage}
+                  totalItems={filteredUsers.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setUsersPage}
+                />
               </div>
 
               {(() => {
@@ -4441,7 +4528,7 @@ export default function AdminDashboardPage() {
                           </td>
                         </tr>
                       ) : (
-                        referrals.map((ref) => (
+                        pagedReferrals.map((ref) => (
                           <tr key={ref.id} className="hover:bg-slate-50/80">
                             <td className="py-3.5 px-4 font-semibold text-slate-900">
                               {ref.referredName} ({ref.referredPhone})
@@ -4483,6 +4570,12 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={referralsPage}
+                  totalItems={referrals.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setReferralsPage}
+                />
               </div>
             </div>
           )}
@@ -4516,7 +4609,7 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {withdrawals.map((wth) => (
+                      {pagedWithdrawals.map((wth) => (
                         <tr key={wth.id} className="hover:bg-slate-50/80">
                           <td className="py-3.5 px-4 font-mono font-semibold text-slate-800 whitespace-nowrap">
                             {wth.reference}
@@ -4559,6 +4652,12 @@ export default function AdminDashboardPage() {
                     </tbody>
                   </table>
                 </div>
+                <Pagination
+                  page={withdrawalsPage}
+                  totalItems={withdrawals.length}
+                  pageSize={ADMIN_PAGE_SIZE}
+                  onPageChange={setWithdrawalsPage}
+                />
               </div>
             </div>
           )}
@@ -4930,7 +5029,7 @@ export default function AdminDashboardPage() {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-xs">
-                          {ads.map((ad) => {
+                          {pagedAds.map((ad) => {
                             const ctr = (
                               (ad.clicks / Math.max(1, ad.impressions)) *
                               100
@@ -5009,6 +5108,12 @@ export default function AdminDashboardPage() {
                         </tbody>
                       </table>
                     </div>
+                    <Pagination
+                      page={adsPage}
+                      totalItems={ads.length}
+                      pageSize={ADMIN_PAGE_SIZE}
+                      onPageChange={setAdsPage}
+                    />
                   </div>
                 </div>
               </div>

@@ -107,7 +107,10 @@ interface AppContextType {
   deleteSubmission: (submissionId: string) => Promise<void>;
   deletePendingSubmissionsForUser: (userId: string) => Promise<number>;
   deleteAllSubmissions: () => Promise<number>;
-  deleteSubmissions: (submissionIds: string[]) => Promise<number>;
+  deleteSubmissions: (
+    submissionIds: string[],
+    onProgress?: (done: number, total: number) => void
+  ) => Promise<number>;
   processWithdrawal: (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -986,7 +989,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // referral task counts rolled back, and one summary notification per
   // affected earner. Aggregated per user so local state stays correct.
   const deleteSubmissions = async (
-    submissionIds: string[]
+    submissionIds: string[],
+    onProgress?: (done: number, total: number) => void
   ): Promise<number> => {
     const idSet = new Set(submissionIds);
     const allSubs = submissions.filter((s) => idSet.has(s.id));
@@ -1026,7 +1030,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // Reverse balances in Firestore — sequential so each call reads the
     // latest user document and deductions accumulate correctly.
-    for (const sub of allSubs) {
+    for (let i = 0; i < allSubs.length; i++) {
+      const sub = allSubs[i];
       await deductTaskSubmissionFromUserInFirestore(
         sub.userId,
         sub.reward,
@@ -1034,6 +1039,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         sub.status === "Approved"
       );
       deleteSubmissionFromFirestore(sub.id);
+      onProgress?.(i + 1, allSubs.length);
     }
 
     const applyAggregate = (u: UserProfile): UserProfile => {
