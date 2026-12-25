@@ -55,9 +55,11 @@ function AdminUserDetailContent() {
     transactions,
     logoutUser,
     deleteSubmission,
+    deletePendingSubmissionsForUser,
   } = useApp();
 
   const [removingSubId, setRemovingSubId] = useState<string | null>(null);
+  const [clearingPending, setClearingPending] = useState(false);
 
   const targetUser = allUsers.find((u) => u.id === params.id);
 
@@ -217,6 +219,31 @@ function AdminUserDetailContent() {
       await deleteSubmission(s.id);
     } finally {
       setRemovingSubId(null);
+    }
+  };
+
+  const pendingSubCount = userSubs.filter(
+    (s) => s.status === "Pending Review"
+  ).length;
+  const pendingSubRewardTotal = userSubs
+    .filter((s) => s.status === "Pending Review")
+    .reduce((sum, s) => sum + s.reward, 0);
+
+  const handleClearPendingSubmissions = async () => {
+    if (
+      !window.confirm(
+        `Remove ALL ${pendingSubCount} pending submission${
+          pendingSubCount === 1 ? "" : "s"
+        } for ${targetUser.name}? This will deduct KSh ${pendingSubRewardTotal.toLocaleString()} from their pending earnings and cannot be undone.`
+      )
+    ) {
+      return;
+    }
+    setClearingPending(true);
+    try {
+      await deletePendingSubmissionsForUser(targetUser.id);
+    } finally {
+      setClearingPending(false);
     }
   };
 
@@ -402,10 +429,28 @@ function AdminUserDetailContent() {
 
           {/* Submissions */}
           <div className="lg:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-3">
               <h2 className="text-sm font-bold text-slate-900">
                 Task Submissions ({userSubs.length})
               </h2>
+              {pendingSubCount > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearPendingSubmissions}
+                  disabled={clearingPending}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md bg-white border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {clearingPending ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="w-3.5 h-3.5" />
+                  )}
+                  <span>
+                    Remove all pending ({pendingSubCount} • KSh{" "}
+                    {pendingSubRewardTotal.toLocaleString()})
+                  </span>
+                </button>
+              )}
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">

@@ -105,6 +105,7 @@ interface AppContextType {
     feedback?: string
   ) => void;
   deleteSubmission: (submissionId: string) => Promise<void>;
+  deletePendingSubmissionsForUser: (userId: string) => Promise<number>;
   processWithdrawal: (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -899,6 +900,84 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveNotificationToFirestore(newNotif);
   };
 
+  // Admin: remove ALL of a user's Pending Review submissions at once and
+  // cascade the combined pendingEarnings deduction. Aggregating here (rather
+  // than looping deleteSubmission) keeps the local balance math correct.
+  const deletePendingSubmissionsForUser = async (
+    userId: string
+  ): Promise<number> => {
+    const pendingSubs = submissions.filter(
+      (s) => s.userId === userId && s.status === "Pending Review"
+    );
+    if (pendingSubs.length === 0) return 0;
+
+    const totalReward = pendingSubs.reduce((sum, s) => sum + s.reward, 0);
+    const pendingIds = new Set(pendingSubs.map((s) => s.id));
+
+    // Return each task's slot
+    setTasks((prev) =>
+      prev.map((t) => {
+        const released = pendingSubs.filter((s) => s.taskId === t.id).length;
+        if (released === 0) return t;
+        const updatedTask = {
+          ...t,
+          availableSlots: Math.min(
+            t.totalSlots,
+            t.availableSlots + released
+          ),
+        };
+        saveTaskToFirestore(updatedTask);
+        return updatedTask;
+      })
+    );
+
+    // Reverse pendingEarnings in Firestore — sequential so each call reads
+    // the latest document and the deductions accumulate correctly.
+    for (const sub of pendingSubs) {
+      await deductTaskSubmissionFromUserInFirestore(
+        userId,
+        sub.reward,
+        true,
+        false
+      );
+    }
+
+    const earner = allUsers.find((u) => u.id === userId);
+    const nextPending = Math.max(
+      0,
+      (earner?.pendingEarnings ?? 0) - totalReward
+    );
+    setAllUsers((prev) =>
+      prev.map((u) =>
+        u.id === userId ? { ...u, pendingEarnings: nextPending } : u
+      )
+    );
+    if (userId === user.id) {
+      setUser((prev) => ({ ...prev, pendingEarnings: nextPending }));
+    }
+
+    setSubmissions((prev) => prev.filter((s) => !pendingIds.has(s.id)));
+    for (const sub of pendingSubs) {
+      deleteSubmissionFromFirestore(sub.id);
+    }
+
+    const newNotif: NotificationItem = {
+      id: `notif-${Date.now()}`,
+      userId,
+      title: "Pending Submissions Removed by Admin",
+      message: `Admin removed ${pendingSubs.length} pending submission${
+        pendingSubs.length === 1 ? "" : "s"
+      } and deducted KSh ${totalReward.toLocaleString()} from your pending earnings.`,
+      time: formatNowTimestamp(),
+      read: false,
+      type: "submission",
+    };
+    setNotifications((prev) => [newNotif, ...prev]);
+    saveNotificationToFirestore(newNotif);
+
+    return pendingSubs.length;
+  };
+
   const processWithdrawal = (
     withdrawalId: string,
     status: WithdrawalStatus,
@@ -1436,6 +1515,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleTaskActive,
         reviewSubmission,
         deleteSubmission,
+        deletePendingSubmissionsForUser,
         processWithdrawal,
         createAd,
         toggleAdActive,
