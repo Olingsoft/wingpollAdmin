@@ -306,6 +306,7 @@ export default function AdminDashboardPage() {
     Record<string, string>
   >({});
   const [refGrantingId, setRefGrantingId] = useState<string | null>(null);
+  const [referralSearch, setReferralSearch] = useState("");
   const [onlineDesktopUsers, setOnlineDesktopUsers] = useState<UserProfile[]>(
     []
   );
@@ -698,7 +699,20 @@ export default function AdminDashboardPage() {
     (withdrawalsPage - 1) * ADMIN_PAGE_SIZE,
     withdrawalsPage * ADMIN_PAGE_SIZE
   );
-  const pagedReferrals = referrals.slice(
+  const referralQuery = referralSearch.trim().toLowerCase();
+  const filteredReferrals = referralQuery
+    ? referrals.filter((r) =>
+        [
+          r.referredName,
+          r.referredPhone,
+          r.referredEmail,
+          r.referrerName,
+          r.referrerCode,
+          r.id,
+        ].some((v) => v?.toLowerCase().includes(referralQuery))
+      )
+    : referrals;
+  const pagedReferrals = filteredReferrals.slice(
     (referralsPage - 1) * ADMIN_PAGE_SIZE,
     referralsPage * ADMIN_PAGE_SIZE
   );
@@ -4695,6 +4709,13 @@ export default function AdminDashboardPage() {
                       commission payouts.
                     </p>
                   </div>
+                  <input
+                    type="text"
+                    value={referralSearch}
+                    onChange={(e) => setReferralSearch(e.target.value)}
+                    placeholder="Search referred user, referrer, phone, email..."
+                    className="w-full sm:w-72 px-3 py-2 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-[#16A34A]/30 focus:border-[#16A34A]"
+                  />
                   <button
                     type="button"
                     disabled={resettingReferrals || referrals.length === 0}
@@ -4737,13 +4758,15 @@ export default function AdminDashboardPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-xs">
-                      {referrals.length === 0 ? (
+                      {filteredReferrals.length === 0 ? (
                         <tr>
                           <td
                             colSpan={6}
                             className="py-8 px-4 text-center text-slate-400"
                           >
-                            No referrals recorded yet.
+                            {referralQuery
+                              ? "No referrals match your search."
+                              : "No referrals recorded yet."}
                           </td>
                         </tr>
                       ) : (
@@ -4779,9 +4802,52 @@ export default function AdminDashboardPage() {
                             </td>
                             <td className="py-3.5 px-4 text-right whitespace-nowrap">
                               {ref.rewardEarned > 0 ? (
-                                <span className="font-bold text-[#14532D]">
-                                  KSh {ref.rewardEarned} Granted ✓
-                                </span>
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span className="px-2.5 py-1.5 text-[11px] font-bold text-[#14532D] bg-[#F0FDF4] border border-emerald-200 rounded">
+                                    Granted KSh {ref.rewardEarned} ✓
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      const defaultAmt =
+                                        ref.rewardEarned || 20;
+                                      const raw = window.prompt(
+                                        `Re-grant referral bonus for ${ref.referredName}.\nAmount (KSh):`,
+                                        String(defaultAmt)
+                                      );
+                                      if (raw === null) return;
+                                      const value = Number(raw);
+                                      if (!value || value <= 0) {
+                                        window.alert(
+                                          "Enter a valid amount greater than 0."
+                                        );
+                                        return;
+                                      }
+                                      if (
+                                        !window.confirm(
+                                          `Re-grant KSh ${value} to the referrer for ${ref.referredName}? This credits the amount on top of the previous bonus.`
+                                        )
+                                      )
+                                        return;
+                                      setRefGrantingId(ref.id);
+                                      try {
+                                        await grantReferralBonusManual(
+                                          ref.id,
+                                          value,
+                                          true
+                                        );
+                                      } finally {
+                                        setRefGrantingId(null);
+                                      }
+                                    }}
+                                    disabled={refGrantingId === ref.id}
+                                    className="px-3 py-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white rounded cursor-pointer disabled:opacity-60"
+                                  >
+                                    {refGrantingId === ref.id
+                                      ? "..."
+                                      : "Re-grant"}
+                                  </button>
+                                </div>
                               ) : (
                                 <button
                                   type="button"
@@ -4802,7 +4868,7 @@ export default function AdminDashboardPage() {
                 </div>
                 <Pagination
                   page={referralsPage}
-                  totalItems={referrals.length}
+                  totalItems={filteredReferrals.length}
                   pageSize={ADMIN_PAGE_SIZE}
                   onPageChange={setReferralsPage}
                 />
