@@ -57,6 +57,7 @@ function AdminUserDetailContent() {
     deleteSubmission,
     deleteSubmissions,
     deletePendingSubmissionsForUser,
+    updateUserEarnings,
   } = useApp();
 
   const [removingSubId, setRemovingSubId] = useState<string | null>(null);
@@ -65,6 +66,9 @@ function AdminUserDetailContent() {
     "pending" | "approved" | "rejected"
   >("pending");
   const [clearingByStatus, setClearingByStatus] = useState(false);
+  const [balanceEditOpen, setBalanceEditOpen] = useState(false);
+  const [balanceEdit, setBalanceEdit] = useState<Record<string, string>>({});
+  const [balanceSaving, setBalanceSaving] = useState(false);
 
   const targetUser = allUsers.find((u) => u.id === params.id);
 
@@ -411,7 +415,8 @@ function AdminUserDetailContent() {
         </div>
 
         {/* Balance & earnings stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 flex-1">
           {statCards.map((card) => {
             const Icon = card.icon;
             return (
@@ -429,6 +434,24 @@ function AdminUserDetailContent() {
               </div>
             );
           })}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setBalanceEdit({
+                availableBalance: String(targetUser.availableBalance ?? 0),
+                pendingEarnings: String(targetUser.pendingEarnings ?? 0),
+                totalEarnings: String(targetUser.totalEarnings ?? 0),
+                taskEarnings: String(targetUser.taskEarnings ?? 0),
+                referralEarnings: String(targetUser.referralEarnings ?? 0),
+                completedTasks: String(targetUser.completedTasks ?? 0),
+              });
+              setBalanceEditOpen(true);
+            }}
+            className="shrink-0 self-start px-3.5 py-2 text-xs font-semibold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-md cursor-pointer"
+          >
+            Edit Balances
+          </button>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -661,6 +684,94 @@ function AdminUserDetailContent() {
           <TransactionTable transactions={userTxns} limit={50} />
         </div>
       </main>
+
+      {/* Edit balances modal */}
+      {balanceEditOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+          onClick={() => !balanceSaving && setBalanceEditOpen(false)}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-md w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-slate-100">
+              <h3 className="text-sm font-bold text-slate-900">
+                Edit Balances — {targetUser.name}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {targetUser.email} · changes write straight to Firestore
+              </p>
+            </div>
+            <div className="px-5 py-4 grid grid-cols-2 gap-3">
+              {(
+                [
+                  ["availableBalance", "Available Balance (KSh)"],
+                  ["pendingEarnings", "Pending Earnings (KSh)"],
+                  ["totalEarnings", "Total Earnings (KSh)"],
+                  ["taskEarnings", "Task Earnings (KSh)"],
+                  ["referralEarnings", "Referral Earnings (KSh)"],
+                  ["completedTasks", "Completed Tasks"],
+                ] as const
+              ).map(([key, label]) => (
+                <label key={key} className="block">
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    {label}
+                  </span>
+                  <input
+                    type="number"
+                    min={0}
+                    value={balanceEdit[key] ?? ""}
+                    onChange={(e) =>
+                      setBalanceEdit((p) => ({
+                        ...p,
+                        [key]: e.target.value,
+                      }))
+                    }
+                    className="mt-0.5 w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                  />
+                </label>
+              ))}
+            </div>
+            <div className="px-5 py-4 border-t border-slate-100 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setBalanceEditOpen(false)}
+                disabled={balanceSaving}
+                className="px-4 py-2 text-xs font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-md cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={balanceSaving}
+                onClick={async () => {
+                  setBalanceSaving(true);
+                  try {
+                    await updateUserEarnings(targetUser.id, {
+                      availableBalance:
+                        Number(balanceEdit.availableBalance) || 0,
+                      pendingEarnings:
+                        Number(balanceEdit.pendingEarnings) || 0,
+                      totalEarnings: Number(balanceEdit.totalEarnings) || 0,
+                      taskEarnings: Number(balanceEdit.taskEarnings) || 0,
+                      referralEarnings:
+                        Number(balanceEdit.referralEarnings) || 0,
+                      completedTasks: Number(balanceEdit.completedTasks) || 0,
+                    });
+                    setBalanceEditOpen(false);
+                  } finally {
+                    setBalanceSaving(false);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#16A34A] hover:bg-[#15803d] rounded-md cursor-pointer disabled:opacity-60"
+              >
+                {balanceSaving ? "Saving..." : "Save Balances"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
