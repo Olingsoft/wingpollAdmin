@@ -55,6 +55,7 @@ import {
   Submission,
   SubmissionFormat,
   SubmissionStatus,
+  ReferralRecord,
   Task,
   TaskAttachment,
   TaskCategory,
@@ -299,6 +300,12 @@ export default function AdminDashboardPage() {
   const [earningsSaving, setEarningsSaving] = useState(false);
   const [wipingEarnings, setWipingEarnings] = useState(false);
   const [resettingReferrals, setResettingReferrals] = useState(false);
+  const [referrerDialogRef, setReferrerDialogRef] =
+    useState<ReferralRecord | null>(null);
+  const [refGrantAmounts, setRefGrantAmounts] = useState<
+    Record<string, string>
+  >({});
+  const [refGrantingId, setRefGrantingId] = useState<string | null>(null);
   const [onlineDesktopUsers, setOnlineDesktopUsers] = useState<UserProfile[]>(
     []
   );
@@ -4746,9 +4753,20 @@ export default function AdminDashboardPage() {
                               {ref.referredName} ({ref.referredPhone})
                             </td>
                             <td className="py-3.5 px-4 text-slate-600">
-                              {ref.referrerName
-                                ? `${ref.referrerName} (${ref.referrerCode || ""})`
-                                : ref.referrerCode || "—"}
+                              {ref.referrerName || ref.referrerCode ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setReferrerDialogRef(ref)}
+                                  className="font-semibold text-[#14532D] hover:underline cursor-pointer"
+                                  title="View all users referred by this referrer"
+                                >
+                                  {ref.referrerName
+                                    ? `${ref.referrerName} (${ref.referrerCode || ""})`
+                                    : ref.referrerCode}
+                                </button>
+                              ) : (
+                                "—"
+                              )}
                             </td>
                             <td className="py-3.5 px-4 text-slate-500">
                               {ref.registrationDate}
@@ -4789,6 +4807,138 @@ export default function AdminDashboardPage() {
                   onPageChange={setReferralsPage}
                 />
               </div>
+
+              {/* Referrer detail dialog — all members + per-member regrant */}
+              {referrerDialogRef &&
+                (() => {
+                  const dlg = referrerDialogRef;
+                  const sameReferrer = (r: ReferralRecord) =>
+                    (dlg.referrerId &&
+                      r.referrerId &&
+                      r.referrerId === dlg.referrerId) ||
+                    (dlg.referrerCode &&
+                      r.referrerCode &&
+                      r.referrerCode === dlg.referrerCode) ||
+                    (dlg.referrerName &&
+                      r.referrerName &&
+                      r.referrerName === dlg.referrerName);
+                  const members = referrals.filter(sameReferrer);
+                  const referrerLabel =
+                    dlg.referrerName || dlg.referrerCode || "Unknown referrer";
+                  return (
+                    <div
+                      className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4"
+                      onClick={() => setReferrerDialogRef(null)}
+                    >
+                      <div
+                        className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <div className="px-5 py-4 border-b border-slate-100 flex items-start justify-between gap-3">
+                          <div>
+                            <h3 className="text-sm font-bold text-slate-900">
+                              Referrals by {referrerLabel}
+                            </h3>
+                            <p className="text-xs text-slate-500 mt-0.5">
+                              {members.length} referred member
+                              {members.length === 1 ? "" : "s"} — grant or
+                              re-grant bonuses one by one with a custom amount.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReferrerDialogRef(null)}
+                            className="p-1.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="overflow-y-auto divide-y divide-slate-100">
+                          {members.length === 0 ? (
+                            <p className="py-8 text-center text-xs text-slate-400">
+                              No referral records found for this referrer.
+                            </p>
+                          ) : (
+                            members.map((m) => {
+                              const amt =
+                                refGrantAmounts[m.id] ??
+                                String(m.rewardEarned || 20);
+                              const granting = refGrantingId === m.id;
+                              return (
+                                <div
+                                  key={m.id}
+                                  className="px-5 py-3 flex flex-wrap items-center gap-3"
+                                >
+                                  <div className="flex-1 min-w-[160px]">
+                                    <p className="text-xs font-semibold text-slate-900">
+                                      {m.referredName} ({m.referredPhone})
+                                    </p>
+                                    <p className="text-[11px] text-slate-400">
+                                      {m.tasksCompleted} tasks ·{" "}
+                                      {m.registrationDate} ·{" "}
+                                      {m.rewardEarned > 0
+                                        ? `KSh ${m.rewardEarned} granted`
+                                        : "Not granted"}
+                                    </p>
+                                  </div>
+                                  <label className="flex items-center gap-1.5">
+                                    <span className="text-[10px] font-semibold text-slate-500">
+                                      KSh
+                                    </span>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      value={amt}
+                                      onChange={(e) =>
+                                        setRefGrantAmounts((p) => ({
+                                          ...p,
+                                          [m.id]: e.target.value,
+                                        }))
+                                      }
+                                      className="w-20 px-2 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md"
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    disabled={granting}
+                                    onClick={async () => {
+                                      const value = Number(amt);
+                                      if (
+                                        !value ||
+                                        value <= 0 ||
+                                        !window.confirm(
+                                          `${m.rewardEarned > 0 ? "Re-grant" : "Grant"} KSh ${value} to ${dlg.referrerName || "the referrer"} for ${m.referredName}?`
+                                        )
+                                      )
+                                        return;
+                                      setRefGrantingId(m.id);
+                                      try {
+                                        await grantReferralBonusManual(
+                                          m.id,
+                                          value,
+                                          m.rewardEarned > 0
+                                        );
+                                      } finally {
+                                        setRefGrantingId(null);
+                                      }
+                                    }}
+                                    className="px-3 py-1.5 text-xs font-semibold bg-[#16A34A] hover:bg-[#15803d] text-white rounded cursor-pointer disabled:opacity-60"
+                                  >
+                                    {granting
+                                      ? "..."
+                                      : m.rewardEarned > 0
+                                      ? "Re-grant"
+                                      : "Grant"}
+                                  </button>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
             </div>
           )}
 

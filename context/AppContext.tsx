@@ -158,7 +158,11 @@ interface AppContextType {
     userId: string,
     custom?: { subject?: string; body?: string }
   ) => Promise<string | null>;
-  grantReferralBonusManual: (referralId: string) => Promise<void>;
+  grantReferralBonusManual: (
+    referralId: string,
+    amount?: number,
+    force?: boolean
+  ) => Promise<void>;
   resetAllReferralRewards: () => Promise<void>;
 }
 
@@ -1576,14 +1580,51 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return link;
   };
 
-  const grantReferralBonusManual = async (referralId: string) => {
+  const grantReferralBonusManual = async (
+    referralId: string,
+    amount?: number,
+    force = false
+  ) => {
     const refRecord = referrals.find((r) => r.id === referralId);
-    if (!refRecord || refRecord.rewardEarned > 0) return;
+    if (!refRecord) return;
+    const bonusAmount = amount && amount > 0 ? Math.floor(amount) : 20;
+    if (!force && refRecord.rewardEarned > 0) return;
+
+    // Force regrant: clear the paid flags so grantReferralRewardInFirestore
+    // treats this referral as unpaid again, then credit the custom amount.
+    if (force) {
+      if (refRecord.referredUserId) {
+        await updateUserInFirestore(refRecord.referredUserId, {
+          referralRewardPaid: false,
+        });
+        setAllUsers((prev) =>
+          prev.map((u) =>
+            u.id === refRecord.referredUserId
+              ? { ...u, referralRewardPaid: false }
+              : u
+          )
+        );
+        setUser((prev) =>
+          prev.id === refRecord.referredUserId
+            ? { ...prev, referralRewardPaid: false }
+            : prev
+        );
+      }
+      const clearedRecord: ReferralRecord = {
+        ...refRecord,
+        rewardEarned: 0,
+        status: "Active",
+      };
+      setReferrals((prev) =>
+        prev.map((r) => (r.id === referralId ? clearedRecord : r))
+      );
+      await saveReferralToFirestore(clearedRecord);
+    }
 
     if (refRecord.referredUserId) {
       const refResult = await grantReferralRewardInFirestore(
         refRecord.referredUserId,
-        20,
+        bonusAmount,
         false
       );
       if (refResult) {
@@ -1615,7 +1656,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Fallback if referral record did not have referredUserId
-    const bonusAmount = 20;
     const updatedRecord: ReferralRecord = {
       ...refRecord,
       status: "Active",
