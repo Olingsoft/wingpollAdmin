@@ -700,18 +700,24 @@ export default function AdminDashboardPage() {
     withdrawalsPage * ADMIN_PAGE_SIZE
   );
   const referralQuery = referralSearch.trim().toLowerCase();
-  const filteredReferrals = referralQuery
-    ? referrals.filter((r) =>
-        [
-          r.referredName,
-          r.referredPhone,
-          r.referredEmail,
-          r.referrerName,
-          r.referrerCode,
-          r.id,
-        ].some((v) => v?.toLowerCase().includes(referralQuery))
-      )
-    : referrals;
+  const filteredReferrals = (
+    referralQuery
+      ? referrals.filter((r) =>
+          [
+            r.referredName,
+            r.referredPhone,
+            r.referredEmail,
+            r.referrerName,
+            r.referrerCode,
+            r.id,
+          ].some((v) => v?.toLowerCase().includes(referralQuery))
+        )
+      : [...referrals]
+  ).sort(
+    (a, b) =>
+      new Date(b.createdAt || b.registrationDate).getTime() -
+      new Date(a.createdAt || a.registrationDate).getTime()
+  );
   const pagedReferrals = filteredReferrals.slice(
     (referralsPage - 1) * ADMIN_PAGE_SIZE,
     referralsPage * ADMIN_PAGE_SIZE

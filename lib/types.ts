@@ -135,6 +135,7 @@ export interface ReferralRecord {
   referredName: string;
   referredPhone: string;
   registrationDate: string;
+  createdAt?: string;
   tasksCompleted: number;
   status: "Active" | "Pending Approval" | "Pending First Task";
   rewardEarned: number;

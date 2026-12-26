@@ -1033,6 +1033,7 @@ export async function linkReferralOnRegistration(
       referredName: newUser.name,
       referredPhone: newUser.phone || "—",
       registrationDate: new Date().toISOString().slice(0, 10),
+      createdAt: new Date().toISOString(),
       tasksCompleted: 0,
       status: "Pending Approval",
       rewardEarned: 0,
@@ -1199,6 +1200,7 @@ export async function grantReferralRewardInFirestore(
           referredPhone: referredData.phone || "—",
           registrationDate:
             referredData.joinedDate || new Date().toISOString().slice(0, 10),
+          createdAt: new Date().toISOString(),
           tasksCompleted: nextTasksCompleted,
           status: "Active",
           rewardEarned: bonusAmount,
