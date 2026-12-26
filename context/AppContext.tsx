@@ -780,6 +780,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       adjustUserPendingEarningsInFirestore(target.userId, -target.reward);
 
+      // A rejected submission frees its task slot (the earner cannot
+      // resubmit it); Revision Required keeps the slot held for resubmission.
+      if (status === "Rejected") {
+        setTasks((prev) =>
+          prev.map((t) => {
+            if (t.id === target.taskId) {
+              const updatedTask = {
+                ...t,
+                availableSlots: Math.min(t.totalSlots, t.availableSlots + 1),
+              };
+              saveTaskToFirestore(updatedTask);
+              return updatedTask;
+            }
+            return t;
+          })
+        );
+      }
+
       const newNotif: NotificationItem = {
         id: `notif-${Date.now()}`,
         userId: target.userId,
